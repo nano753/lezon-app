@@ -4,33 +4,39 @@ import android.content.Context
 import android.content.Intent
 import com.example.data.local.UserEntity
 import com.example.data.local.VideoEntity
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 
 object LezonShareHelper {
-    private const val BASE_WEB_URL = "https://lezon.app"
+    const val APK_DOWNLOAD_URL =
+        "https://github.com/nano753/lezon-app/releases/download/v1.0/app-release.apk"
 
     /**
-     * Gera o link público do perfil no formato https://lezon.app/@usuario.
+     * Retorna o link oficial de download da LEZON.
      * Mantém parâmetro opcional [referralCode] preparado para suportar
      * código de indicação separado no futuro, sem exibir recompensas agora.
      */
-    fun profileUrl(username: String, referralCode: String? = null): String {
-        val cleanHandle = username.trim().removePrefix("@").lowercase().ifBlank { "usuario" }
-        val base = "$BASE_WEB_URL/@$cleanHandle"
-        val cleanReferral = referralCode?.trim().orEmpty()
-        return if (cleanReferral.isNotEmpty()) {
-            val encoded = URLEncoder.encode(cleanReferral, StandardCharsets.UTF_8.name())
-            "$base?ref=$encoded"
-        } else {
-            base
-        }
+    fun downloadUrl(referralCode: String? = null): String = APK_DOWNLOAD_URL
+
+    private fun normalizedHandle(username: String): String {
+        val clean = username.trim().removePrefix("@").ifBlank { "usuario" }
+        return "@$clean"
+    }
+
+    fun buildProfileShareText(user: UserEntity, referralCode: String? = null): String {
+        val handle = normalizedHandle(user.username)
+        val link = downloadUrl(referralCode)
+        val referralSuffix = referralCode?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { " Código de indicação: $it." }
+            .orEmpty()
+        return "Confira o perfil de $handle na LEZON! Baixe o aplicativo pelo link $link, crie sua conta e siga $handle.$referralSuffix"
     }
 
     fun buildInviteShareText(user: UserEntity, referralCode: String? = null): String {
-        val handle = "@${user.username.trim().removePrefix("@")}"
-        val link = profileUrl(user.username, referralCode)
-        return "Vem para a LEZON! Baixe o app e siga $handle para acompanhar vídeos curtos de verdade: $link"
+        val handle = normalizedHandle(user.username)
+        val link = downloadUrl(referralCode)
+        val referralSuffix = referralCode?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { " Código de indicação: $it." }
+            .orEmpty()
+        return "Vem para a LEZON! Baixe o aplicativo pelo link $link, crie sua conta e siga $handle para acompanhar vídeos curtos de verdade.$referralSuffix"
     }
 
     fun buildVideoShareText(
@@ -38,11 +44,18 @@ object LezonShareHelper {
         author: UserEntity,
         referralCode: String? = null
     ): String {
-        val handle = "@${author.username.trim().removePrefix("@")}"
-        val link = profileUrl(author.username, referralCode)
+        val handle = normalizedHandle(author.username)
+        val link = downloadUrl(referralCode)
         val tags = video.hashtags.joinToString(" ").trim()
         val captionPart = listOf(video.caption.trim(), tags).filter { it.isNotBlank() }.joinToString(" ")
-        return "$captionPart — Assista ao vídeo de $handle na LEZON! Baixe a LEZON e siga $handle: $link"
+        val referralSuffix = referralCode?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { " Código de indicação: $it." }
+            .orEmpty()
+        return if (captionPart.isNotBlank()) {
+            "$captionPart — Assista ao vídeo de $handle na LEZON! Baixe o aplicativo em $link, crie sua conta e siga $handle.$referralSuffix"
+        } else {
+            "Assista ao vídeo de $handle na LEZON! Baixe o aplicativo em $link, crie sua conta e siga $handle.$referralSuffix"
+        }
     }
 
     fun shareText(

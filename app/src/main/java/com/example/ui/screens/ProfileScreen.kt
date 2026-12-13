@@ -200,7 +200,7 @@ fun ProfileScreen(
                             LezonShareHelper.shareText(
                                 context = context,
                                 subject = "LEZON @${user.username}",
-                                text = LezonShareHelper.buildInviteShareText(user),
+                                text = LezonShareHelper.buildProfileShareText(user),
                                 chooserTitle = "Compartilhar perfil na LEZON"
                             )
                         },

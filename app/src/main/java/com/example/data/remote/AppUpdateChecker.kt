@@ -6,7 +6,6 @@ import android.net.Uri
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.example.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -30,6 +29,7 @@ data class AppVersionInfo(
 class AppUpdateChecker(private val context: Context) {
 
     companion object {
+        const val CURRENT_APP_VERSION = 2
         private const val VERSION_ENDPOINT = "https://lezon-r2.lfagundes192168.workers.dev/version"
         private const val THREE_DAYS_MS = 3L * 24L * 60L * 60L * 1000L
     }
@@ -61,7 +61,7 @@ class AppUpdateChecker(private val context: Context) {
                 json.decodeFromString<AppVersionInfo>(body)
             } ?: return@runCatching null
 
-            if (info.versao <= BuildConfig.VERSION_CODE) return@runCatching null
+            if (info.versao <= CURRENT_APP_VERSION) return@runCatching null
             if (!info.linkDownload.trim().startsWith("https://")) return@runCatching null
 
             if (!info.obrigatoria) {

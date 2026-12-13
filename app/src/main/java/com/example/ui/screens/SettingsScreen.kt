@@ -147,7 +147,7 @@ fun SettingsScreen(
                             )
                         }
                         Text(
-                            text = "Compartilhe seu link ${LezonShareHelper.profileUrl(currentUser.username)} para amigos baixarem a LEZON e seguirem @${currentUser.username}.",
+                            text = "Compartilhe o link oficial da LEZON (${LezonShareHelper.downloadUrl()}) para amigos baixarem o app, criarem a conta e seguirem @${currentUser.username}.",
                             color = LezonMuted,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -531,7 +531,7 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Text(
-                        text = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                        text = BuildConfig.VERSION_NAME,
                         color = LezonLime,
                         fontWeight = FontWeight.Black,
                         style = MaterialTheme.typography.bodyMedium,
