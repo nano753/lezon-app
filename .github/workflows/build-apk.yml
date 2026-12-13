@@ -31,6 +31,6 @@ jobs:
       - name: Publicar APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v4.0
-          name: LEZON 4.0
+          tag_name: v5.0
+          name: LEZON 5.0
           files: app/build/outputs/apk/release/*.apk
