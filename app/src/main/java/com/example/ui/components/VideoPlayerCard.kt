@@ -3,16 +3,23 @@ package com.example.ui.components
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.RenderEffect
+import android.graphics.Shader
 import android.os.Build
 import android.view.LayoutInflater
 import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -39,8 +46,12 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -48,8 +59,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -122,8 +135,11 @@ fun LezonVideoSurface(
     brightness: Int,
     contrast: Int,
     startMuted: Boolean = true,
+    isBlurred: Boolean = false,
+    restartTrigger: Int = 0,
     onProgressChanged: ((Float) -> Unit)? = null,
     onTapPlayToggle: ((Boolean) -> Unit)? = null,
+    onVideoEnded: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     if (!isActive) {
@@ -137,13 +153,15 @@ fun LezonVideoSurface(
     var userPaused by remember(videoUri, isActive) { mutableStateOf(false) }
     var isMuted by remember(videoUri) { mutableStateOf(startMuted) }
     var hasPlaybackError by remember(videoUri) { mutableStateOf(false) }
+    val currentOnVideoEnded by rememberUpdatedState(onVideoEnded)
+    val shouldLoop = onVideoEnded == null
 
-    val exoPlayer = remember(videoUri) {
+    val exoPlayer = remember(videoUri, shouldLoop) {
         val renderersFactory = DefaultRenderersFactory(context).apply {
             setEnableDecoderFallback(true)
         }
         ExoPlayer.Builder(context, renderersFactory).build().apply {
-            repeatMode = Player.REPEAT_MODE_ONE
+            repeatMode = if (shouldLoop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
             volume = if (startMuted) 0f else 1f
             setMediaItem(MediaItem.fromUri(videoUri))
             prepare()
@@ -159,6 +177,8 @@ fun LezonVideoSurface(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     hasPlaybackError = false
+                } else if (playbackState == Player.STATE_ENDED) {
+                    currentOnVideoEnded?.invoke()
                 }
             }
         }
@@ -169,8 +189,16 @@ fun LezonVideoSurface(
         }
     }
 
-    LaunchedEffect(isActive, userPaused) {
-        exoPlayer.playWhenReady = isActive && !userPaused
+    LaunchedEffect(restartTrigger) {
+        if (restartTrigger > 0) {
+            userPaused = false
+            exoPlayer.seekTo(0)
+            exoPlayer.playWhenReady = isActive
+        }
+    }
+
+    LaunchedEffect(isActive, userPaused, isBlurred) {
+        exoPlayer.playWhenReady = isActive && !userPaused && !isBlurred
     }
 
     LaunchedEffect(isMuted) {
@@ -181,11 +209,11 @@ fun LezonVideoSurface(
         exoPlayer.playWhenReady = false
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        exoPlayer.playWhenReady = isActive && !userPaused
+        exoPlayer.playWhenReady = isActive && !userPaused && !isBlurred
     }
 
-    LaunchedEffect(exoPlayer, isActive, userPaused) {
-        while (isActive && !userPaused) {
+    LaunchedEffect(exoPlayer, isActive, userPaused, isBlurred) {
+        while (isActive && !userPaused && !isBlurred) {
             val dur = exoPlayer.duration
             val pos = exoPlayer.currentPosition
             if (dur > 0) {
@@ -195,17 +223,32 @@ fun LezonVideoSurface(
         }
     }
 
+    val hasColorFilter = saturate != 100 || brightness != 100 || contrast != 100
     val filterModifier = if (
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-        (saturate != 100 || brightness != 100 || contrast != 100)
+        (hasColorFilter || isBlurred)
     ) {
         val cm = remember(saturate, brightness, contrast) {
             buildCssFilterColorMatrix(saturate, brightness, contrast)
         }
         Modifier.graphicsLayer {
-            renderEffect = RenderEffect
-                .createColorFilterEffect(ColorMatrixColorFilter(cm))
-                .asComposeRenderEffect()
+            val colorEffect = if (hasColorFilter) {
+                RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(cm))
+            } else {
+                null
+            }
+            val blurEffect = if (isBlurred) {
+                RenderEffect.createBlurEffect(28f, 28f, Shader.TileMode.CLAMP)
+            } else {
+                null
+            }
+            val combined = when {
+                blurEffect != null && colorEffect != null ->
+                    RenderEffect.createChainEffect(blurEffect, colorEffect)
+                blurEffect != null -> blurEffect
+                else -> colorEffect
+            }
+            renderEffect = combined?.asComposeRenderEffect()
         }
     } else {
         Modifier
@@ -307,6 +350,8 @@ fun FeedVideoCard(
     isSaved: Boolean,
     isFollowing: Boolean,
     commentCount: Int,
+    hasNextVideo: Boolean = false,
+    onAdvanceNextVideo: () -> Unit = {},
     onToggleLike: () -> Unit,
     onOpenComments: () -> Unit,
     onToggleSave: () -> Unit,
@@ -317,6 +362,32 @@ fun FeedVideoCard(
 ) {
     var progress by remember(video.id) { mutableFloatStateOf(0f) }
     var flashIcon by remember { mutableStateOf<ImageVector?>(null) }
+    var showEndCard by remember(video.id) { mutableStateOf(false) }
+    var restartTrigger by remember(video.id) { mutableIntStateOf(0) }
+    var endCardTimerKey by remember(video.id) { mutableIntStateOf(0) }
+
+    LaunchedEffect(isActive) {
+        if (!isActive) {
+            showEndCard = false
+        }
+    }
+
+    fun finishEndCard() {
+        showEndCard = false
+        if (hasNextVideo) {
+            onAdvanceNextVideo()
+        } else {
+            progress = 0f
+            restartTrigger++
+        }
+    }
+
+    LaunchedEffect(showEndCard, isActive, endCardTimerKey) {
+        if (showEndCard && isActive) {
+            delay(4_000)
+            finishEndCard()
+        }
+    }
 
     LaunchedEffect(flashIcon) {
         if (flashIcon != null) {
@@ -347,13 +418,20 @@ fun FeedVideoCard(
             brightness = video.filterBrightness,
             contrast = video.filterContrast,
             startMuted = true,
+            isBlurred = showEndCard,
+            restartTrigger = restartTrigger,
             onProgressChanged = { progress = it },
             onTapPlayToggle = { playing ->
                 flashIcon = if (playing) Icons.Rounded.PlayArrow else Icons.Rounded.Pause
             },
+            onVideoEnded = {
+                progress = 1f
+                showEndCard = true
+            },
             modifier = Modifier.fillMaxSize()
         )
 
+        if (!showEndCard) {
         // Bottom dark gradient shade
         Box(
             modifier = Modifier
@@ -567,6 +645,28 @@ fun FeedVideoCard(
                 testTag = "report_button_${video.id}"
             )
         }
+        }
+
+        AnimatedVisibility(
+            visible = showEndCard,
+            enter = fadeIn(tween(260)),
+            exit = fadeOut(tween(200)),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            VideoEndCardOverlay(
+                videoId = video.id,
+                author = author,
+                currentUserId = currentUserId,
+                isFollowing = isFollowing,
+                hasNextVideo = hasNextVideo,
+                timerKey = endCardTimerKey,
+                onToggleFollow = {
+                    onToggleFollow()
+                    endCardTimerKey++
+                },
+                onSkip = { finishEndCard() }
+            )
+        }
 
         // Bottom playback progress bar
         Box(
@@ -586,6 +686,217 @@ fun FeedVideoCard(
                         )
                     )
             )
+        }
+    }
+}
+
+@Composable
+private fun VideoEndCardOverlay(
+    videoId: String,
+    author: UserEntity,
+    currentUserId: String,
+    isFollowing: Boolean,
+    hasNextVideo: Boolean,
+    timerKey: Int,
+    onToggleFollow: () -> Unit,
+    onSkip: () -> Unit
+) {
+    val countdownProgress = remember(videoId, timerKey) { Animatable(0f) }
+    LaunchedEffect(videoId, timerKey) {
+        countdownProgress.snapTo(0f)
+        countdownProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 4_000, easing = LinearEasing)
+        )
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.68f))
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(
+                        LezonPurple.copy(alpha = 0.32f),
+                        Color.Black.copy(alpha = 0.72f)
+                    )
+                )
+            )
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onSkip
+            )
+            .padding(horizontal = 24.dp, vertical = 28.dp)
+            .testTag("video_end_card_$videoId")
+    ) {
+        // Center: avatar, name + blue verified badge, @username, Follow button, skip pill
+        Column(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(104.dp)
+                    .clip(CircleShape)
+                    .border(
+                        width = 2.5.dp,
+                        brush = Brush.linearGradient(listOf(LezonLime, LezonPurple)),
+                        shape = CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                UserAvatar(
+                    user = author,
+                    size = 92.dp,
+                    fontSize = 30.sp,
+                    borderWidth = 2.dp
+                )
+            }
+
+            Spacer(modifier = Modifier.height(2.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = author.name,
+                    color = Color.White,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Black,
+                    textAlign = TextAlign.Center
+                )
+                if (author.verified) {
+                    VerifiedBadge(size = 20.dp)
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text(
+                    text = "@${author.username}",
+                    color = LezonLime,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                if (author.verified) {
+                    VerifiedBadge(size = 15.dp)
+                }
+            }
+
+            if (author.id != currentUserId) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Button(
+                    onClick = onToggleFollow,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isFollowing) LezonPanel2 else LezonLime,
+                        contentColor = if (isFollowing) Color.White else LezonDarkText
+                    ),
+                    border = if (isFollowing) BorderStroke(1.dp, LezonLime.copy(alpha = 0.6f)) else null,
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("end_card_follow_button_${author.id}")
+                ) {
+                    Text(
+                        text = if (isFollowing) "Seguindo" else "Seguir",
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = LezonPanel2.copy(alpha = 0.85f),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable(onClick = onSkip)
+                    .testTag("end_card_skip_button_$videoId")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = if (hasNextVideo) "Toque para ir ao próximo vídeo" else "Toque para assistir novamente",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.SkipNext,
+                        contentDescription = "Pular para o próximo vídeo",
+                        tint = LezonLime,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
+        // Bottom: LEZON logo + tagline + subtle auto-advance progress bar
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(bottom = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = LezonPanel2.copy(alpha = 0.88f),
+                border = BorderStroke(1.dp, LezonLime.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    LezonLogoMark(modifier = Modifier.size(40.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "LEZON",
+                            color = LezonLime,
+                            fontWeight = FontWeight.Black,
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            text = "Baixe a LEZON e descubra vídeos de Portel",
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.45f)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color.White.copy(alpha = 0.18f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(countdownProgress.value)
+                        .fillMaxHeight()
+                        .background(Brush.horizontalGradient(listOf(LezonLime, LezonPurple)))
+                )
+            }
         }
     }
 }

@@ -1,7 +1,11 @@
 package com.example.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -26,18 +30,25 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CloudQueue
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -51,14 +62,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.local.formatStorageSizePtBr
 import com.example.ui.components.LezonPageHeader
 import com.example.ui.components.formatNumberPtBr
 import com.example.ui.theme.LezonBg
 import com.example.ui.theme.LezonDanger
+import com.example.ui.theme.LezonDarkText
 import com.example.ui.theme.LezonLime
 import com.example.ui.theme.LezonLine
 import com.example.ui.theme.LezonMuted
@@ -67,8 +81,12 @@ import com.example.ui.theme.LezonPanel2
 import com.example.ui.theme.LezonPink
 import com.example.ui.theme.LezonPurple
 import com.example.ui.theme.LezonVerifiedBlue
+import com.example.ui.viewmodel.ApkShareDownloadState
 import com.example.ui.viewmodel.LezonUiState
+import com.example.util.LezonShareHelper
+import java.io.File
 import java.util.Locale
+import kotlin.math.roundToInt
 
 enum class AdminSection(val title: String, val eyebrow: String) {
     DASHBOARD("Painel da LEZON", "ADMINISTRADOR"),
@@ -98,8 +116,11 @@ fun AdminScreen(
     onToggleBlockUser: (String) -> Unit,
     onToggleVerifyUser: (String) -> Unit,
     onRemoveVideo: (String) -> Unit,
+    onDownloadAndShareApk: ((File) -> Unit) -> Unit = {},
+    onShowMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     var activeSection by rememberSaveable { mutableStateOf(AdminSection.DASHBOARD) }
 
     BackHandler {
@@ -305,6 +326,39 @@ fun AdminScreen(
                         }
 
                         item {
+                            AdminApkShareCard(
+                                downloadState = uiState.apkShareDownload,
+                                onSendApkFile = {
+                                    onDownloadAndShareApk { apkFile ->
+                                        runCatching {
+                                            LezonShareHelper.shareApkFile(context, apkFile)
+                                        }.onFailure {
+                                            onShowMessage("Não foi possível abrir o compartilhamento do arquivo APK.")
+                                        }
+                                    }
+                                },
+                                onCopyApkLink = {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    clipboard?.setPrimaryClip(
+                                        ClipData.newPlainText(
+                                            "Link do APK da LEZON",
+                                            LezonShareHelper.ADMIN_APK_SHARE_URL
+                                        )
+                                    )
+                                    onShowMessage("Link do APK copiado!")
+                                },
+                                onShareLinkText = {
+                                    LezonShareHelper.shareText(
+                                        context = context,
+                                        subject = "Baixe o aplicativo da LEZON",
+                                        text = LezonShareHelper.buildAdminApkShareText(),
+                                        chooserTitle = "Compartilhar link da LEZON"
+                                    )
+                                }
+                            )
+                        }
+
+                        item {
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = "Funções do painel",
@@ -490,6 +544,194 @@ private fun AdminMenuTile(
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminApkShareCard(
+    downloadState: ApkShareDownloadState,
+    onSendApkFile: () -> Unit,
+    onCopyApkLink: () -> Unit,
+    onShareLinkText: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = LezonPanel,
+        border = BorderStroke(1.dp, LezonLime.copy(alpha = 0.5f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            LezonLime.copy(alpha = 0.14f),
+                            LezonPurple.copy(alpha = 0.18f)
+                        )
+                    )
+                )
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(LezonLime.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Android,
+                        contentDescription = null,
+                        tint = LezonLime,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Compartilhar o APK da LEZON",
+                        color = Color.White,
+                        fontWeight = FontWeight.Black,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        text = LezonShareHelper.ADMIN_APK_SHARE_URL,
+                        color = LezonLime,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Text(
+                text = "Baixe o APK mais recente e envie o arquivo direto como documento no WhatsApp e em outros aplicativos.",
+                color = LezonMuted,
+                style = MaterialTheme.typography.bodySmall
+            )
+
+            AnimatedVisibility(visible = downloadState.isDownloading) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val fraction = downloadState.progress
+                    if (fraction != null) {
+                        LinearProgressIndicator(
+                            progress = { fraction },
+                            color = LezonLime,
+                            trackColor = LezonPanel2,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .testTag("admin_apk_download_progress")
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            color = LezonLime,
+                            trackColor = LezonPanel2,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .testTag("admin_apk_download_progress")
+                        )
+                    }
+                    val progressLabel = buildString {
+                        append("Baixando o APK...")
+                        if (fraction != null) {
+                            append(" ${(fraction * 100f).roundToInt()}%")
+                        }
+                        if (downloadState.downloadedBytes > 0L) {
+                            append(" (${formatStorageSizePtBr(downloadState.downloadedBytes)}")
+                            if (downloadState.totalBytes > 0L) {
+                                append(" de ${formatStorageSizePtBr(downloadState.totalBytes)}")
+                            }
+                            append(")")
+                        }
+                    }
+                    Text(
+                        text = progressLabel,
+                        color = LezonLime,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+
+            Button(
+                onClick = onSendApkFile,
+                enabled = !downloadState.isDownloading,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = LezonLime,
+                    contentColor = LezonDarkText,
+                    disabledContainerColor = LezonLime.copy(alpha = 0.45f),
+                    disabledContentColor = LezonDarkText
+                ),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("admin_send_apk_file_button")
+            ) {
+                if (downloadState.isDownloading) {
+                    CircularProgressIndicator(
+                        color = LezonDarkText,
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp
+                    )
+                    Spacer(modifier = Modifier.size(8.dp))
+                    Text("Baixando APK...", fontWeight = FontWeight.Black)
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Share,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.size(8.dp))
+                    Text("Enviar o arquivo do aplicativo", fontWeight = FontWeight.Black)
+                }
+            }
+
+            OutlinedButton(
+                onClick = onCopyApkLink,
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = LezonPanel2,
+                    contentColor = Color.White
+                ),
+                border = BorderStroke(1.dp, LezonLine),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("admin_copy_apk_link_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ContentCopy,
+                    contentDescription = null,
+                    tint = LezonLime,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.size(8.dp))
+                Text("Copiar link do APK", fontWeight = FontWeight.Bold)
+            }
+
+            TextButton(
+                onClick = onShareLinkText,
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .testTag("admin_share_apk_link_button")
+            ) {
+                Text(
+                    text = "Compartilhar apenas o link",
+                    color = LezonMuted,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.labelLarge
                 )
             }
         }

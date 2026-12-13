@@ -1,13 +1,23 @@
 package com.example.util
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import androidx.core.content.FileProvider
 import com.example.data.local.UserEntity
 import com.example.data.local.VideoEntity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.util.concurrent.TimeUnit
 
 object LezonShareHelper {
     const val APK_DOWNLOAD_URL =
         "https://github.com/nano753/lezon-app/releases/download/v1.0/app-release.apk"
+    const val ADMIN_APK_SHARE_URL =
+        "https://lezon-r2.lfagundes192168.workers.dev/baixar"
 
     /**
      * Retorna o link oficial de download da LEZON.
@@ -58,6 +68,10 @@ object LezonShareHelper {
         }
     }
 
+    fun buildAdminApkShareText(): String {
+        return "Vem para a LEZON! Baixe o aplicativo pelo link: $ADMIN_APK_SHARE_URL e descubra os vídeos curtos de Portel!"
+    }
+
     fun shareText(
         context: Context,
         subject: String,
@@ -70,5 +84,93 @@ object LezonShareHelper {
             putExtra(Intent.EXTRA_TEXT, text)
         }
         context.startActivity(Intent.createChooser(shareIntent, chooserTitle))
+    }
+
+    suspend fun downloadLatestApk(
+        context: Context,
+        onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit
+    ): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val client = OkHttpClient.Builder()
+                .connectTimeout(20, TimeUnit.SECONDS)
+                .readTimeout(120, TimeUnit.SECONDS)
+                .followRedirects(true)
+                .followSslRedirects(true)
+                .build()
+
+            val dir = File(context.cacheDir, "shared_apk").apply {
+                if (!exists()) mkdirs()
+            }
+            val tempFile = File(dir, "LEZON.apk.tmp")
+            val targetFile = File(dir, "LEZON.apk")
+            if (tempFile.exists()) tempFile.delete()
+
+            val request = Request.Builder()
+                .url(ADMIN_APK_SHARE_URL)
+                .get()
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    error("Falha ao baixar o APK (HTTP ${response.code}).")
+                }
+                val body = response.body ?: error("Resposta vazia ao baixar o APK.")
+                val totalBytes = body.contentLength()
+                var downloadedBytes = 0L
+
+                body.byteStream().use { input ->
+                    tempFile.outputStream().use { output ->
+                        val buffer = ByteArray(16 * 1024)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read == -1) break
+                            output.write(buffer, 0, read)
+                            downloadedBytes += read
+                            onProgress(downloadedBytes, totalBytes)
+                        }
+                        output.flush()
+                    }
+                }
+                if (downloadedBytes <= 0L) {
+                    tempFile.delete()
+                    error("O arquivo APK baixado está vazio.")
+                }
+            }
+
+            // Verifica cabeçalho ZIP/APK ('PK') para evitar compartilhar página HTML de erro
+            val magic = ByteArray(2)
+            val readCount = tempFile.inputStream().use { it.read(magic) }
+            if (readCount < 2 || magic[0] != 'P'.code.toByte() || magic[1] != 'K'.code.toByte()) {
+                tempFile.delete()
+                error("O endereço não retornou um arquivo APK válido.")
+            }
+
+            if (targetFile.exists()) targetFile.delete()
+            check(tempFile.renameTo(targetFile)) { "Não foi possível salvar o APK no aparelho." }
+            targetFile
+        }
+    }
+
+    fun shareApkFile(context: Context, apkFile: File) {
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            apkFile
+        )
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/vnd.android.package-archive"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "LEZON.apk")
+            putExtra(
+                Intent.EXTRA_TEXT,
+                "Vem para a LEZON! Instale o aplicativo pelo arquivo APK em anexo ou baixe pelo link: $ADMIN_APK_SHARE_URL"
+            )
+            clipData = ClipData.newRawUri("LEZON.apk", uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(shareIntent, "Enviar arquivo do aplicativo LEZON").apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(chooser)
     }
 }

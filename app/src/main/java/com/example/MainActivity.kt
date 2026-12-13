@@ -343,7 +343,9 @@ fun LezonApp(
                                 onRemoveReportedVideo = viewModel::removeReportedVideo,
                                 onToggleBlockUser = viewModel::toggleBlockUser,
                                 onToggleVerifyUser = viewModel::toggleVerifyUser,
-                                onRemoveVideo = viewModel::removeVideo
+                                onRemoveVideo = viewModel::removeVideo,
+                                onDownloadAndShareApk = viewModel::downloadAndShareApkFile,
+                                onShowMessage = viewModel::showToast
                             )
                         }
                     }

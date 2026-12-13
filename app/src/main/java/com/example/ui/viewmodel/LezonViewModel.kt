@@ -10,6 +10,8 @@ import com.example.data.remote.AppUpdateChecker
 import com.example.data.remote.AppVersionInfo
 import com.example.data.repository.AuthResult
 import com.example.data.repository.LezonRepository
+import com.example.util.LezonShareHelper
+import java.io.File
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -113,6 +115,7 @@ class LezonViewModel(application: Application) : AndroidViewModel(application) {
             jumpToVideoId = controls.jumpToVideoId,
             createDraft = controls.createDraft,
             offlineStorage = offline,
+            apkShareDownload = controls.apkShareDownload,
             availableUpdate = controls.availableUpdate,
             isUpdateDismissedInSession = controls.isUpdateDismissedInSession,
             toastMessage = controls.toastMessage
@@ -707,6 +710,36 @@ class LezonViewModel(application: Application) : AndroidViewModel(application) {
             showToast("Não foi possível abrir o link de atualização.")
         }
     }
+
+    fun downloadAndShareApkFile(onApkReady: (File) -> Unit) {
+        if (localUi.value.apkShareDownload.isDownloading) return
+        localUi.update {
+            it.copy(apkShareDownload = ApkShareDownloadState(isDownloading = true))
+        }
+        viewModelScope.launch {
+            var lastUiUpdateBytes = 0L
+            LezonShareHelper.downloadLatestApk(getApplication()) { downloaded, total ->
+                if (downloaded - lastUiUpdateBytes >= 64 * 1024L || (total > 0L && downloaded >= total)) {
+                    lastUiUpdateBytes = downloaded
+                    localUi.update {
+                        it.copy(
+                            apkShareDownload = ApkShareDownloadState(
+                                isDownloading = true,
+                                downloadedBytes = downloaded,
+                                totalBytes = total
+                            )
+                        )
+                    }
+                }
+            }.onSuccess { apkFile ->
+                localUi.update { it.copy(apkShareDownload = ApkShareDownloadState()) }
+                onApkReady(apkFile)
+            }.onFailure { err ->
+                localUi.update { it.copy(apkShareDownload = ApkShareDownloadState()) }
+                showToast(err.message ?: "Não foi possível baixar o APK da LEZON.")
+            }
+        }
+    }
 }
 
 private data class LocalUiControls(
@@ -726,6 +759,7 @@ private data class LocalUiControls(
     val isEditProfileOpen: Boolean = false,
     val jumpToVideoId: String? = null,
     val createDraft: CreateVideoDraft = CreateVideoDraft(),
+    val apkShareDownload: ApkShareDownloadState = ApkShareDownloadState(),
     val availableUpdate: AppVersionInfo? = null,
     val isUpdateDismissedInSession: Boolean = false,
     val toastMessage: String? = null

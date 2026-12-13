@@ -44,6 +44,19 @@ data class CreateVideoDraft(
     val isPublishing: Boolean = false
 )
 
+data class ApkShareDownloadState(
+    val isDownloading: Boolean = false,
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = -1L
+) {
+    val progress: Float?
+        get() = if (totalBytes > 0L) {
+            (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+        } else {
+            null
+        }
+}
+
 data class LezonUiState(
     val isReady: Boolean = false,
     val isSupabaseConfigured: Boolean = false,
@@ -70,6 +83,7 @@ data class LezonUiState(
     val jumpToVideoId: String? = null,
     val createDraft: CreateVideoDraft = CreateVideoDraft(),
     val offlineStorage: OfflineStorageSnapshot = OfflineStorageSnapshot(),
+    val apkShareDownload: ApkShareDownloadState = ApkShareDownloadState(),
     val availableUpdate: AppVersionInfo? = null,
     val isUpdateDismissedInSession: Boolean = false,
     val toastMessage: String? = null

@@ -51,8 +51,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -110,6 +112,7 @@ fun FeedScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val videos = remember(uiState.videos, uiState.users, uiState.follows, uiState.feedTab, uiState.currentUserId) {
         uiState.visibleFeedVideos()
     }
@@ -206,6 +209,14 @@ fun FeedScreen(
                     isSaved = video.id in uiState.savedVideoIds,
                     isFollowing = uiState.isFollowing(author.id),
                     commentCount = uiState.commentCount(video.id),
+                    hasNextVideo = page < videos.lastIndex,
+                    onAdvanceNextVideo = {
+                        if (page + 1 < videos.size) {
+                            scope.launch {
+                                pagerState.animateScrollToPage(page + 1)
+                            }
+                        }
+                    },
                     onToggleLike = { onToggleLike(video.id) },
                     onOpenComments = { onOpenComments(video.id) },
                     onToggleSave = { onToggleSave(video.id) },
