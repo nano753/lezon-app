@@ -1,0 +1,8 @@
+{
+  "name": "LEZON",
+  "description": "Rede social brasileira de vídeos curtos, começando em Portel, no Pará.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

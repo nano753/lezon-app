@@ -1,0 +1,22 @@
+# Segredos e variáveis de ambiente — nunca subir chaves para o GitHub
+.env
+.env.*
+!.env.example
+
+# Dependências e builds futuros
+node_modules/
+dist/
+build/
+.next/
+.vercel/
+
+# Arquivos do sistema e do editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Logs e temporários
+*.log
+tmp/
+temp/

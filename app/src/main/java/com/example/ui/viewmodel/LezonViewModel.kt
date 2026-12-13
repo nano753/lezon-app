@@ -1,0 +1,708 @@
+package com.example.ui.viewmodel
+
+import android.app.Application
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.local.SessionStore
+import com.example.data.local.formatStorageSizePtBr
+import com.example.data.remote.AppUpdateChecker
+import com.example.data.remote.AppVersionInfo
+import com.example.data.repository.AuthResult
+import com.example.data.repository.LezonRepository
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+class LezonViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val sessionStore = SessionStore(application)
+    private val updateChecker = AppUpdateChecker(application.applicationContext)
+    private val repository = LezonRepository(
+        context = application.applicationContext,
+        sessionStore = sessionStore
+    )
+
+    private val localUi = MutableStateFlow(
+        LocalUiControls(
+            isSupabaseConfigured = repository.isSupabaseConfigured,
+            isR2SignerConfigured = repository.isR2SignerConfigured
+        )
+    )
+    private var toastJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            repository.refreshStorageStats()
+        }
+        viewModelScope.launch {
+            val update = updateChecker.checkForUpdate()
+            if (update != null) {
+                localUi.update { it.copy(availableUpdate = update) }
+            }
+        }
+        viewModelScope.launch {
+            repository.sessionFlow.collect { session ->
+                val userId = session?.userId.orEmpty()
+                val email = session?.email.orEmpty()
+                localUi.update {
+                    it.copy(
+                        currentUserId = userId,
+                        sessionEmail = email,
+                        isReady = true
+                    )
+                }
+                if (
+                    userId.isNotBlank() &&
+                    repository.isSupabaseConfigured &&
+                    repository.snapshot.value.users.none { it.id == userId }
+                ) {
+                    launch {
+                        repository.refreshAll()
+                            .onSuccess {
+                                repository.maybeAutoDownloadOnWifi()
+                            }
+                            .onFailure { err ->
+                                val msg = err.message.orEmpty()
+                                if (msg.contains("bloqueada", ignoreCase = true) ||
+                                    msg.contains("expirada", ignoreCase = true)
+                                ) {
+                                    showToast(msg)
+                                }
+                            }
+                    }
+                }
+            }
+        }
+    }
+
+    val uiState: StateFlow<LezonUiState> = combine(
+        repository.snapshot,
+        repository.offlineState,
+        localUi
+    ) { snapshot, offline, controls ->
+        LezonUiState(
+            isReady = controls.isReady,
+            isSupabaseConfigured = controls.isSupabaseConfigured,
+            isR2SignerConfigured = controls.isR2SignerConfigured,
+            isAuthLoading = controls.isAuthLoading,
+            isRefreshing = controls.isRefreshing,
+            currentUserId = controls.currentUserId,
+            sessionEmail = controls.sessionEmail,
+            users = snapshot.users,
+            videos = snapshot.videos,
+            follows = snapshot.follows,
+            likedVideoIds = snapshot.likedVideoIds,
+            savedVideoIds = snapshot.savedVideoIds,
+            comments = snapshot.comments,
+            reports = snapshot.reports,
+            messages = snapshot.messages,
+            feedTab = controls.feedTab,
+            profileTab = controls.profileTab,
+            searchQuery = controls.searchQuery,
+            activePartnerId = controls.activePartnerId,
+            commentsSheetVideoId = controls.commentsSheetVideoId,
+            reportModalVideoId = controls.reportModalVideoId,
+            isEditProfileOpen = controls.isEditProfileOpen,
+            jumpToVideoId = controls.jumpToVideoId,
+            createDraft = controls.createDraft,
+            offlineStorage = offline,
+            availableUpdate = controls.availableUpdate,
+            isUpdateDismissedInSession = controls.isUpdateDismissedInSession,
+            toastMessage = controls.toastMessage
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = LezonUiState(
+            isSupabaseConfigured = repository.isSupabaseConfigured,
+            isR2SignerConfigured = repository.isR2SignerConfigured
+        )
+    )
+
+    fun showToast(message: String) {
+        toastJob?.cancel()
+        localUi.update { it.copy(toastMessage = message) }
+        toastJob = viewModelScope.launch {
+            delay(3500)
+            localUi.update { it.copy(toastMessage = null) }
+        }
+    }
+
+    fun dismissToast() {
+        toastJob?.cancel()
+        localUi.update { it.copy(toastMessage = null) }
+    }
+
+    fun refreshData() {
+        if (!repository.isSupabaseConfigured) {
+            showToast("Configure SUPABASE_URL e SUPABASE_ANON_KEY nos Segredos.")
+            return
+        }
+        viewModelScope.launch {
+            localUi.update { it.copy(isRefreshing = true) }
+            repository.refreshAll()
+                .onSuccess {
+                    repository.maybeAutoDownloadOnWifi()
+                }
+                .onFailure { err ->
+                    showToast(err.message ?: "Não foi possível atualizar os dados.")
+                }
+            repository.refreshStorageStats()
+            localUi.update { it.copy(isRefreshing = false) }
+        }
+    }
+
+    fun login(email: String, password: String) {
+        viewModelScope.launch {
+            localUi.update { it.copy(isAuthLoading = true) }
+            when (val result = repository.login(email, password)) {
+                is AuthResult.Success -> {
+                    localUi.update {
+                        it.copy(
+                            currentUserId = result.userId,
+                            sessionEmail = email.trim().lowercase(),
+                            feedTab = FeedTab.FOR_YOU,
+                            isAuthLoading = false
+                        )
+                    }
+                    showToast(result.message)
+                }
+                is AuthResult.EmailConfirmationRequired -> {
+                    localUi.update { it.copy(isAuthLoading = false) }
+                    showToast(result.message)
+                }
+                is AuthResult.Error -> {
+                    localUi.update { it.copy(isAuthLoading = false) }
+                    showToast(result.message)
+                }
+            }
+        }
+    }
+
+    fun register(name: String, username: String, city: String, email: String, password: String) {
+        viewModelScope.launch {
+            localUi.update { it.copy(isAuthLoading = true) }
+            when (val result = repository.register(name, username, city, email, password)) {
+                is AuthResult.Success -> {
+                    localUi.update {
+                        it.copy(
+                            currentUserId = result.userId,
+                            sessionEmail = email.trim().lowercase(),
+                            feedTab = FeedTab.FOR_YOU,
+                            isAuthLoading = false
+                        )
+                    }
+                    showToast(result.message)
+                }
+                is AuthResult.EmailConfirmationRequired -> {
+                    localUi.update { it.copy(isAuthLoading = false) }
+                    showToast(result.message)
+                }
+                is AuthResult.Error -> {
+                    localUi.update { it.copy(isAuthLoading = false) }
+                    showToast(result.message)
+                }
+            }
+        }
+    }
+
+    fun recoverPassword(email: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            localUi.update { it.copy(isAuthLoading = true) }
+            repository.recoverPassword(email)
+                .onSuccess {
+                    showToast("Enviamos um link de recuperação para seu e-mail.")
+                    onDone()
+                }
+                .onFailure { err ->
+                    showToast(err.message ?: "Não foi possível enviar o e-mail de recuperação.")
+                }
+            localUi.update { it.copy(isAuthLoading = false) }
+        }
+    }
+
+    fun logout() {
+        viewModelScope.launch {
+            repository.logout()
+            localUi.update {
+                it.copy(
+                    currentUserId = "",
+                    sessionEmail = "",
+                    activePartnerId = null,
+                    commentsSheetVideoId = null,
+                    reportModalVideoId = null,
+                    isEditProfileOpen = false
+                )
+            }
+            showToast("Você saiu da conta. Até já!")
+        }
+    }
+
+    fun setFeedTab(tab: FeedTab) {
+        localUi.update { it.copy(feedTab = tab) }
+    }
+
+    fun setProfileTab(tab: ProfileTab) {
+        localUi.update { it.copy(profileTab = tab) }
+    }
+
+    fun updateSearchQuery(query: String) {
+        localUi.update { it.copy(searchQuery = query) }
+    }
+
+    fun toggleLike(videoId: String) {
+        val userId = uiState.value.currentUserId
+        if (userId.isBlank()) return
+        viewModelScope.launch {
+            repository.toggleLike(userId, videoId).onFailure { err ->
+                showToast(err.message ?: "Erro ao curtir.")
+            }
+        }
+    }
+
+    fun toggleSave(videoId: String) {
+        val userId = uiState.value.currentUserId
+        if (userId.isBlank()) return
+        viewModelScope.launch {
+            repository.toggleSave(userId, videoId)
+                .onSuccess { saved ->
+                    showToast(if (saved) "Vídeo salvo no seu perfil 🔖" else "Vídeo removido dos salvos.")
+                }
+                .onFailure { err ->
+                    showToast(err.message ?: "Erro ao salvar.")
+                }
+        }
+    }
+
+    fun onVideoShared(videoId: String) {
+        viewModelScope.launch {
+            repository.incrementShare(videoId)
+        }
+    }
+
+    fun toggleFollow(targetUserId: String) {
+        val currentId = uiState.value.currentUserId
+        if (currentId.isBlank() || currentId == targetUserId) return
+        val targetUsername = uiState.value.userById(targetUserId).username
+        viewModelScope.launch {
+            repository.toggleFollow(currentId, targetUserId)
+                .onSuccess { nowFollowing ->
+                    showToast(
+                        if (nowFollowing) "Agora você segue @$targetUsername ✓"
+                        else "Você deixou de seguir @$targetUsername."
+                    )
+                }
+                .onFailure { err ->
+                    showToast(err.message ?: "Não foi possível atualizar seguidores.")
+                }
+        }
+    }
+
+    fun openComments(videoId: String) {
+        localUi.update { it.copy(commentsSheetVideoId = videoId) }
+    }
+
+    fun closeComments() {
+        localUi.update { it.copy(commentsSheetVideoId = null) }
+    }
+
+    fun addComment(text: String) {
+        val videoId = uiState.value.commentsSheetVideoId ?: return
+        val authorId = uiState.value.currentUserId
+        if (text.isBlank() || authorId.isBlank()) return
+        viewModelScope.launch {
+            repository.addComment(videoId, authorId, text).onFailure { err ->
+                showToast(err.message ?: "Não foi possível enviar o comentário.")
+            }
+        }
+    }
+
+    fun openReport(videoId: String) {
+        localUi.update { it.copy(reportModalVideoId = videoId) }
+    }
+
+    fun closeReport() {
+        localUi.update { it.copy(reportModalVideoId = null) }
+    }
+
+    fun submitReport(reason: String, details: String) {
+        val videoId = uiState.value.reportModalVideoId ?: return
+        val reporterId = uiState.value.currentUserId
+        viewModelScope.launch {
+            repository.submitReport(videoId, reporterId, reason, details)
+                .onSuccess {
+                    localUi.update { it.copy(reportModalVideoId = null) }
+                    showToast("Denúncia enviada. Obrigado por cuidar da LEZON ⚑")
+                }
+                .onFailure { err ->
+                    showToast(err.message ?: "Erro ao enviar denúncia.")
+                }
+        }
+    }
+
+    fun openEditProfile() {
+        localUi.update { it.copy(isEditProfileOpen = true) }
+    }
+
+    fun closeEditProfile() {
+        localUi.update { it.copy(isEditProfileOpen = false) }
+    }
+
+    fun saveProfile(
+        name: String,
+        username: String,
+        city: String,
+        photoUrl: String,
+        bio: String,
+        color: String
+    ) {
+        val userId = uiState.value.currentUserId
+        if (userId.isBlank()) return
+        viewModelScope.launch {
+            repository.updateProfile(userId, name, username, city, photoUrl, bio, color)
+                .onSuccess {
+                    localUi.update { it.copy(isEditProfileOpen = false) }
+                    showToast("Perfil atualizado ✓")
+                }
+                .onFailure { err ->
+                    showToast(err.message ?: "Não foi possível atualizar o perfil.")
+                }
+        }
+    }
+
+    fun openChatWithUser(partnerId: String) {
+        val currentId = uiState.value.currentUserId
+        if (partnerId.isBlank() || partnerId == currentId) return
+        localUi.update { it.copy(activePartnerId = partnerId) }
+        viewModelScope.launch {
+            repository.markConversationRead(partnerId, currentId)
+        }
+    }
+
+    fun closeChat() {
+        localUi.update { it.copy(activePartnerId = null) }
+    }
+
+    fun sendChatMessage(text: String) {
+        val partnerId = uiState.value.activePartnerId ?: return
+        val fromId = uiState.value.currentUserId
+        if (text.isBlank() || fromId.isBlank()) return
+        viewModelScope.launch {
+            repository.sendMessage(fromId, partnerId, text).onFailure { err ->
+                showToast(err.message ?: "Erro ao enviar mensagem.")
+            }
+        }
+    }
+
+    fun jumpToVideo(videoId: String) {
+        localUi.update {
+            it.copy(
+                feedTab = FeedTab.FOR_YOU,
+                jumpToVideoId = videoId
+            )
+        }
+    }
+
+    fun consumeJumpToVideo() {
+        localUi.update { it.copy(jumpToVideoId = null) }
+    }
+
+    fun onVideoPickedFromGallery(uri: Uri) {
+        localUi.update {
+            it.copy(createDraft = it.createDraft.copy(isProcessingPick = true))
+        }
+        viewModelScope.launch {
+            val result = repository.copyPickedVideoToAppStorage(uri)
+            result.onSuccess { meta ->
+                localUi.update {
+                    it.copy(
+                        createDraft = it.createDraft.copy(
+                            localFilePath = meta.localFilePath,
+                            previewUri = meta.previewUri,
+                            remoteVideoUrl = "",
+                            posterUri = meta.posterUri,
+                            isSampleVideo = false,
+                            sizeMB = meta.sizeMB,
+                            fileHint = "${meta.displayName} • ${meta.sizeMB} MB pronto para envio ao Cloudflare R2.",
+                            isProcessingPick = false
+                        )
+                    )
+                }
+                if (meta.durationSeconds > 180) {
+                    showToast("Esse vídeo passa de 3 minutos. Corte antes de publicar.")
+                }
+            }.onFailure {
+                localUi.update {
+                    it.copy(createDraft = it.createDraft.copy(isProcessingPick = false))
+                }
+                showToast("Não consegui carregar o vídeo escolhido.")
+            }
+        }
+    }
+
+    fun useSampleVideo() {
+        localUi.update {
+            it.copy(
+                createDraft = it.createDraft.copy(
+                    localFilePath = "",
+                    previewUri = LezonRepository.SAMPLE_VIDEO_URL,
+                    remoteVideoUrl = LezonRepository.SAMPLE_VIDEO_URL,
+                    posterUri = "",
+                    isSampleVideo = true,
+                    sizeMB = 1,
+                    fileHint = "Vídeo de exemplo selecionado (endereço salvo no Supabase)."
+                )
+            )
+        }
+    }
+
+    fun updateDraftR2SignedPutUrl(value: String) {
+        localUi.update { it.copy(createDraft = it.createDraft.copy(r2SignedPutUrl = value)) }
+    }
+
+    fun updateDraftR2PublicUrl(value: String) {
+        localUi.update { it.copy(createDraft = it.createDraft.copy(r2PublicUrl = value)) }
+    }
+
+    fun updateDraftCaption(value: String) {
+        localUi.update { it.copy(createDraft = it.createDraft.copy(caption = value.take(220))) }
+    }
+
+    fun updateDraftHashtags(value: String) {
+        localUi.update { it.copy(createDraft = it.createDraft.copy(hashtags = value)) }
+    }
+
+    fun updateDraftOverlayText(value: String) {
+        localUi.update { it.copy(createDraft = it.createDraft.copy(overlayText = value.take(60))) }
+    }
+
+    fun updateDraftSticker(value: String) {
+        localUi.update { it.copy(createDraft = it.createDraft.copy(sticker = value)) }
+    }
+
+    fun updateDraftFilters(saturate: Int? = null, brightness: Int? = null, contrast: Int? = null) {
+        localUi.update {
+            val d = it.createDraft
+            it.copy(
+                createDraft = d.copy(
+                    filterSaturate = saturate ?: d.filterSaturate,
+                    filterBrightness = brightness ?: d.filterBrightness,
+                    filterContrast = contrast ?: d.filterContrast
+                )
+            )
+        }
+    }
+
+    fun resetDraftFilters() {
+        localUi.update {
+            it.copy(
+                createDraft = it.createDraft.copy(
+                    filterSaturate = 100,
+                    filterBrightness = 100,
+                    filterContrast = 100
+                )
+            )
+        }
+    }
+
+    fun updateDraftAudio(value: String) {
+        localUi.update { it.copy(createDraft = it.createDraft.copy(audio = value)) }
+    }
+
+    fun updateDraftVisibility(value: String) {
+        localUi.update { it.copy(createDraft = it.createDraft.copy(visibility = value)) }
+    }
+
+    fun publishDraft(onPublished: (String) -> Unit) {
+        val draft = uiState.value.createDraft
+        val authorId = uiState.value.currentUserId
+        if (draft.previewUri.isBlank()) {
+            showToast("Escolha um vídeo ou use o vídeo de exemplo.")
+            return
+        }
+        if (authorId.isBlank() || draft.isPublishing) return
+
+        viewModelScope.launch {
+            localUi.update { it.copy(createDraft = it.createDraft.copy(isPublishing = true)) }
+            repository.publishVideo(
+                authorId = authorId,
+                localFilePath = draft.localFilePath,
+                remoteVideoUrl = draft.remoteVideoUrl,
+                r2SignedPutUrl = draft.r2SignedPutUrl,
+                r2PublicUrl = draft.r2PublicUrl,
+                captionInput = draft.caption,
+                hashtagsInput = draft.hashtags,
+                overlayText = draft.overlayText,
+                sticker = draft.sticker,
+                filterSaturate = draft.filterSaturate,
+                filterBrightness = draft.filterBrightness,
+                filterContrast = draft.filterContrast,
+                audio = draft.audio,
+                visibility = draft.visibility,
+                sizeMB = draft.sizeMB
+            ).onSuccess { created ->
+                localUi.update {
+                    it.copy(
+                        createDraft = CreateVideoDraft(),
+                        feedTab = FeedTab.FOR_YOU,
+                        jumpToVideoId = created.id
+                    )
+                }
+                showToast("Vídeo publicado na LEZON 🚀")
+                onPublished(created.id)
+            }.onFailure { err ->
+                localUi.update { it.copy(createDraft = it.createDraft.copy(isPublishing = false)) }
+                showToast(err.message ?: "Não foi possível publicar o vídeo.")
+            }
+        }
+    }
+
+    fun toggleBlockUser(userId: String) {
+        viewModelScope.launch {
+            repository.toggleBlockUser(userId)
+                .onSuccess { updated ->
+                    showToast(
+                        if (updated.blocked) "@${updated.username} foi bloqueado."
+                        else "@${updated.username} foi desbloqueado."
+                    )
+                }
+                .onFailure { err ->
+                    showToast(err.message ?: "Erro ao atualizar usuário.")
+                }
+        }
+    }
+
+    fun resolveReportKeepVideo(reportId: String) {
+        viewModelScope.launch {
+            repository.resolveReportKeepVideo(reportId)
+                .onSuccess { showToast("Denúncia resolvida e vídeo mantido.") }
+                .onFailure { err -> showToast(err.message ?: "Erro ao resolver denúncia.") }
+        }
+    }
+
+    fun removeReportedVideo(reportId: String, videoId: String) {
+        viewModelScope.launch {
+            repository.removeReportedVideo(reportId, videoId)
+                .onSuccess { showToast("Vídeo removido da LEZON.") }
+                .onFailure { err -> showToast(err.message ?: "Erro ao remover vídeo.") }
+        }
+    }
+
+    fun removeVideo(videoId: String) {
+        viewModelScope.launch {
+            repository.removeVideo(videoId)
+                .onSuccess { showToast("Vídeo removido da LEZON.") }
+                .onFailure { err -> showToast(err.message ?: "Erro ao remover vídeo.") }
+        }
+    }
+
+    fun refreshStorageStats() {
+        viewModelScope.launch {
+            repository.refreshStorageStats()
+        }
+    }
+
+    fun clearAppCache() {
+        viewModelScope.launch {
+            repository.clearAppCache()
+                .onSuccess { freedBytes ->
+                    val label = formatStorageSizePtBr(freedBytes)
+                    showToast("Cache limpo ($label liberados).")
+                }
+                .onFailure {
+                    showToast("Não foi possível limpar o cache agora.")
+                }
+        }
+    }
+
+    fun setOfflineTargetCount(count: Int) {
+        viewModelScope.launch {
+            repository.setOfflineTargetCount(count)
+            repository.maybeAutoDownloadOnWifi()
+            showToast("Limite offline definido para $count vídeos no Wi-Fi.")
+        }
+    }
+
+    fun setAutoDownloadOnWifi(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setAutoDownloadOnWifi(enabled)
+            if (enabled) {
+                repository.maybeAutoDownloadOnWifi()
+            }
+        }
+    }
+
+    fun downloadOfflineVideosNow() {
+        if (uiState.value.offlineStorage.isDownloading) return
+        val candidates = uiState.value.visibleFeedVideos(preferOffline = false).ifEmpty {
+            uiState.value.videos.filter { !it.removed && it.visibility == "public" }
+        }
+        viewModelScope.launch {
+            repository.downloadOfflineVideosNow(candidates)
+                .onSuccess { savedCount ->
+                    showToast(
+                        if (savedCount == 1) "1 vídeo salvo para assistir sem internet."
+                        else "$savedCount vídeos salvos para assistir sem internet."
+                    )
+                }
+                .onFailure { err ->
+                    showToast(err.message ?: "Não foi possível baixar os vídeos offline.")
+                }
+        }
+    }
+
+    fun clearOfflineVideos() {
+        viewModelScope.launch {
+            repository.clearOfflineVideos()
+                .onSuccess {
+                    showToast("Vídeos offline apagados do aparelho.")
+                }
+                .onFailure {
+                    showToast("Não foi possível apagar os vídeos offline.")
+                }
+        }
+    }
+
+    fun dismissOptionalUpdate() {
+        localUi.update { it.copy(isUpdateDismissedInSession = true) }
+        viewModelScope.launch {
+            updateChecker.recordOptionalDismissal()
+        }
+    }
+
+    fun openUpdateDownload(url: String) {
+        val opened = updateChecker.openDownloadLink(getApplication(), url)
+        if (!opened) {
+            showToast("Não foi possível abrir o link de atualização.")
+        }
+    }
+}
+
+private data class LocalUiControls(
+    val isReady: Boolean = false,
+    val isSupabaseConfigured: Boolean = false,
+    val isR2SignerConfigured: Boolean = false,
+    val isAuthLoading: Boolean = false,
+    val isRefreshing: Boolean = false,
+    val currentUserId: String = "",
+    val sessionEmail: String = "",
+    val feedTab: FeedTab = FeedTab.FOR_YOU,
+    val profileTab: ProfileTab = ProfileTab.VIDEOS,
+    val searchQuery: String = "",
+    val activePartnerId: String? = null,
+    val commentsSheetVideoId: String? = null,
+    val reportModalVideoId: String? = null,
+    val isEditProfileOpen: Boolean = false,
+    val jumpToVideoId: String? = null,
+    val createDraft: CreateVideoDraft = CreateVideoDraft(),
+    val availableUpdate: AppVersionInfo? = null,
+    val isUpdateDismissedInSession: Boolean = false,
+    val toastMessage: String? = null
+)
