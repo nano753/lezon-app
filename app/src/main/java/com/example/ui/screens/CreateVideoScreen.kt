@@ -370,8 +370,7 @@ private fun CameraStage(
                         val recorder = Recorder.Builder()
                             .setQualitySelector(
                                 QualitySelector.fromOrderedList(
-                                    listOf(Quality.HD, Quality.SD, Quality.LOWEST),
-                                    androidx.camera.video.QualitySelector.FallbackStrategy.lowerQualityOrHigherThan(Quality.SD)
+                                    listOf(Quality.HD, Quality.SD, Quality.LOWEST)
                                 )
                             )
                             .build()
