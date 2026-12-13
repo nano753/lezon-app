@@ -241,7 +241,7 @@ fun LezonApp(
             val isProfileRoute = currentDestination?.hasRoute<ProfileRoute>() == true
 
             Row(modifier = Modifier.fillMaxSize()) {
-                if (useRail) {
+                if (useRail && !isCreateRoute) {
                     LezonNavigationRail(
                         isFeed = isFeedRoute,
                         isDiscover = isDiscoverRoute,
@@ -260,7 +260,7 @@ fun LezonApp(
                 Scaffold(
                     containerColor = LezonBg,
                     bottomBar = {
-                        if (!useRail) {
+                        if (!useRail && !isCreateRoute) {
                             LezonBottomBar(
                                 isFeed = isFeedRoute,
                                 isDiscover = isDiscoverRoute,
@@ -381,7 +381,8 @@ fun LezonApp(
                                 viewModel = viewModel,
                                 onPublished = {
                                     navigateTopLevel(FeedRoute)
-                                }
+                                },
+                                onClose = { navigateTopLevel(FeedRoute) }
                             )
                         }
                         composable<MessagesRoute> {

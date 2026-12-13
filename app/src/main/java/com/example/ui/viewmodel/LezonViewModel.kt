@@ -476,6 +476,37 @@ class LezonViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun onVideoRecorded(filePath: String) {
+        localUi.update {
+            it.copy(createDraft = it.createDraft.copy(isProcessingPick = true))
+        }
+        viewModelScope.launch {
+            repository.inspectLocalVideo(filePath)
+                .onSuccess { meta ->
+                    localUi.update {
+                        it.copy(
+                            createDraft = it.createDraft.copy(
+                                localFilePath = meta.localFilePath,
+                                previewUri = meta.previewUri,
+                                remoteVideoUrl = "",
+                                posterUri = meta.posterUri,
+                                isSampleVideo = false,
+                                sizeMB = meta.sizeMB,
+                                fileHint = "Vídeo gravado • ${meta.sizeMB} MB pronto para publicar.",
+                                isProcessingPick = false
+                            )
+                        )
+                    }
+                }
+                .onFailure {
+                    localUi.update {
+                        it.copy(createDraft = it.createDraft.copy(isProcessingPick = false))
+                    }
+                    showToast("Não consegui carregar o vídeo gravado.")
+                }
+        }
+    }
+
     fun useSampleVideo() {
         localUi.update {
             it.copy(

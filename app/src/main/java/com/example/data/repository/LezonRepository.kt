@@ -498,6 +498,51 @@ class LezonRepository(
             }
         }
 
+    /** Lê tamanho, duração e capa de um vídeo já gravado no armazenamento do app. */
+    suspend fun inspectLocalVideo(filePath: String): Result<VideoPickMetadata> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val file = File(filePath)
+                require(file.exists() && file.length() > 0) { "Vídeo gravado não encontrado." }
+                val thumbsDir = File(context.filesDir, "thumbs").apply { mkdirs() }
+                val sizeMB = ((file.length() / (1024 * 1024)).toInt()).coerceAtLeast(1)
+                var durationSeconds = 0L
+                var posterUri = ""
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(file.absolutePath)
+                    val durationMs = retriever.extractMetadata(
+                        MediaMetadataRetriever.METADATA_KEY_DURATION
+                    )?.toLongOrNull() ?: 0L
+                    durationSeconds = durationMs / 1000L
+                    val frame = retriever.getFrameAtTime(
+                        500_000L,
+                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                    ) ?: retriever.frameAtTime
+                    if (frame != null) {
+                        val thumbFile = File(thumbsDir, "${file.nameWithoutExtension}.jpg")
+                        FileOutputStream(thumbFile).use { out ->
+                            frame.compress(Bitmap.CompressFormat.JPEG, 82, out)
+                        }
+                        frame.recycle()
+                        posterUri = Uri.fromFile(thumbFile).toString()
+                    }
+                } catch (_: Exception) {
+                    // Capa opcional
+                } finally {
+                    retriever.release()
+                }
+                VideoPickMetadata(
+                    localFilePath = file.absolutePath,
+                    previewUri = Uri.fromFile(file).toString(),
+                    posterUri = posterUri,
+                    sizeMB = sizeMB,
+                    durationSeconds = durationSeconds,
+                    displayName = file.name
+                )
+            }
+        }
+
     suspend fun publishVideo(
         authorId: String,
         localFilePath: String,

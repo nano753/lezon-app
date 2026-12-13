@@ -29,7 +29,7 @@ data class AppVersionInfo(
 class AppUpdateChecker(private val context: Context) {
 
     companion object {
-        const val CURRENT_APP_VERSION = 5
+        const val CURRENT_APP_VERSION = 6
         private const val VERSION_ENDPOINT = "https://lezon-r2.lfagundes192168.workers.dev/version"
         private const val THREE_DAYS_MS = 3L * 24L * 60L * 60L * 1000L
     }
