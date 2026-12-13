@@ -19,11 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -46,10 +42,12 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.example.ui.components.LezonDimens
 import com.example.ui.components.LezonLogoMark
 import com.example.ui.components.LezonNoticeBanner
+import com.example.ui.components.LezonPrimaryButton
+import com.example.ui.components.LezonSecondaryButton
 import com.example.ui.theme.LezonBg
-import com.example.ui.theme.LezonDarkText
 import com.example.ui.theme.LezonLime
 import com.example.ui.theme.LezonLine
 import com.example.ui.theme.LezonMuted
@@ -209,29 +207,16 @@ fun AuthModalScreen(
 
                         Spacer(modifier = Modifier.height(4.dp))
 
-                        Button(
-                            onClick = { onLogin(loginEmail, loginPassword) },
+                        LezonPrimaryButton(
+                            text = if (isAuthLoading) "Entrando..." else "Entrar",
+                            isLoading = isAuthLoading,
                             enabled = !isAuthLoading,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = LezonLime,
-                                contentColor = LezonDarkText
-                            ),
-                            shape = RoundedCornerShape(14.dp),
+                            onClick = { onLogin(loginEmail, loginPassword) },
+                            height = 52.dp,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(52.dp)
                                 .testTag("login_submit_button")
-                        ) {
-                            if (isAuthLoading) {
-                                CircularProgressIndicator(
-                                    color = LezonDarkText,
-                                    modifier = Modifier.size(22.dp),
-                                    strokeWidth = 2.5.dp
-                                )
-                            } else {
-                                Text("Entrar", fontWeight = FontWeight.Black)
-                            }
-                        }
+                        )
 
                         TextButton(
                             onClick = {
@@ -327,31 +312,18 @@ fun AuthModalScreen(
 
                         Spacer(modifier = Modifier.height(4.dp))
 
-                        Button(
+                        LezonPrimaryButton(
+                            text = if (isAuthLoading) "Criando conta..." else "Criar minha conta",
+                            isLoading = isAuthLoading,
+                            enabled = !isAuthLoading,
                             onClick = {
                                 onRegister(regName, regUsername, regCity, regEmail, regPassword)
                             },
-                            enabled = !isAuthLoading,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = LezonLime,
-                                contentColor = LezonDarkText
-                            ),
-                            shape = RoundedCornerShape(14.dp),
+                            height = 52.dp,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(52.dp)
                                 .testTag("register_submit_button")
-                        ) {
-                            if (isAuthLoading) {
-                                CircularProgressIndicator(
-                                    color = LezonDarkText,
-                                    modifier = Modifier.size(22.dp),
-                                    strokeWidth = 2.5.dp
-                                )
-                            } else {
-                                Text("Criar minha conta", fontWeight = FontWeight.Black)
-                            }
-                        }
+                        )
                     }
                 }
 
@@ -388,19 +360,14 @@ fun AuthModalScreen(
                             text = "Se esse e-mail estiver cadastrado, você vai receber um e-mail para criar uma nova senha. Verifique também o spam.",
                             modifier = Modifier.testTag("recover_confirmation_banner")
                         )
-                        Button(
+                        LezonPrimaryButton(
+                            text = "Entendi",
                             onClick = { showRecoverDialog = false },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = LezonLime,
-                                contentColor = LezonDarkText
-                            ),
-                            shape = RoundedCornerShape(14.dp),
+                            height = LezonDimens.CompactButtonHeight,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("recover_done_button")
-                        ) {
-                            Text("Entendi", fontWeight = FontWeight.Black)
-                        }
+                        )
                     } else {
                         Text(
                             text = "Digite o e-mail cadastrado para receber o código ou link de recuperação.",
@@ -425,45 +392,27 @@ fun AuthModalScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            OutlinedButton(
+                            LezonSecondaryButton(
+                                text = "Cancelar",
                                 onClick = { showRecoverDialog = false },
                                 enabled = !isAuthLoading,
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = LezonPanel2,
-                                    contentColor = Color.White
-                                ),
-                                border = BorderStroke(1.dp, LezonLine),
-                                shape = RoundedCornerShape(14.dp),
+                                height = LezonDimens.CompactButtonHeight,
                                 modifier = Modifier.weight(1f)
-                            ) {
-                                Text("Cancelar", fontWeight = FontWeight.Bold)
-                            }
-                            Button(
+                            )
+                            LezonPrimaryButton(
+                                text = if (isAuthLoading) "Enviando..." else "Enviar código",
+                                isLoading = isAuthLoading,
+                                enabled = !isAuthLoading,
                                 onClick = {
                                     onRecoverPassword(recoverEmail) {
                                         recoverSubmitted = true
                                     }
                                 },
-                                enabled = !isAuthLoading,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = LezonLime,
-                                    contentColor = LezonDarkText
-                                ),
-                                shape = RoundedCornerShape(14.dp),
+                                height = LezonDimens.CompactButtonHeight,
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("recover_submit_button")
-                            ) {
-                                if (isAuthLoading) {
-                                    CircularProgressIndicator(
-                                        color = LezonDarkText,
-                                        modifier = Modifier.size(18.dp),
-                                        strokeWidth = 2.dp
-                                    )
-                                } else {
-                                    Text("Enviar código", fontWeight = FontWeight.Black)
-                                }
-                            }
+                            )
                         }
                     }
                 }

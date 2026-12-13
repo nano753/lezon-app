@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -70,6 +71,9 @@ data class OfflineStorageSnapshot(
     val offlineVideoCount: Int = 0,
     val offlineTargetCount: Int = 30,
     val autoDownloadOnWifi: Boolean = true,
+    val defaultVideoVisibility: String = "public",
+    val notifyUnreadMessages: Boolean = true,
+    val notifyAppUpdates: Boolean = true,
     val isDownloading: Boolean = false,
     val downloadProgressText: String = "",
     val offlineVideos: List<VideoEntity> = emptyList(),
@@ -81,6 +85,9 @@ class OfflineStorageManager(private val context: Context) {
     private object Keys {
         val OFFLINE_TARGET_COUNT = intPreferencesKey("offline_target_count")
         val AUTO_DOWNLOAD_WIFI = booleanPreferencesKey("auto_download_wifi")
+        val DEFAULT_VIDEO_VISIBILITY = stringPreferencesKey("default_video_visibility")
+        val NOTIFY_UNREAD_MESSAGES = booleanPreferencesKey("notify_unread_messages")
+        val NOTIFY_APP_UPDATES = booleanPreferencesKey("notify_app_updates")
     }
 
     private val json = Json {
@@ -108,9 +115,25 @@ class OfflineStorageManager(private val context: Context) {
         prefs[Keys.AUTO_DOWNLOAD_WIFI] ?: true
     }
 
+    val defaultVisibilityFlow: Flow<String> = context.offlinePrefsDataStore.data.map { prefs ->
+        val raw = prefs[Keys.DEFAULT_VIDEO_VISIBILITY] ?: "public"
+        if (raw in setOf("public", "followers", "private")) raw else "public"
+    }
+
+    val notifyUnreadMessagesFlow: Flow<Boolean> = context.offlinePrefsDataStore.data.map { prefs ->
+        prefs[Keys.NOTIFY_UNREAD_MESSAGES] ?: true
+    }
+
+    val notifyAppUpdatesFlow: Flow<Boolean> = context.offlinePrefsDataStore.data.map { prefs ->
+        prefs[Keys.NOTIFY_APP_UPDATES] ?: true
+    }
+
     suspend fun refreshStats() = withContext(Dispatchers.IO) {
         val target = targetCountFlow.first()
         val autoWifi = autoWifiFlow.first()
+        val defaultVisibility = defaultVisibilityFlow.first()
+        val notifyMessages = notifyUnreadMessagesFlow.first()
+        val notifyUpdates = notifyAppUpdatesFlow.first()
         val records = readRecords().filter { File(it.localFilePath).exists() }
         writeRecords(records)
 
@@ -152,6 +175,9 @@ class OfflineStorageManager(private val context: Context) {
             offlineVideoCount = records.size,
             offlineTargetCount = target,
             autoDownloadOnWifi = autoWifi,
+            defaultVideoVisibility = defaultVisibility,
+            notifyUnreadMessages = notifyMessages,
+            notifyAppUpdates = notifyUpdates,
             offlineVideos = mappedVideos,
             offlineLocalUris = uriMap
         )
@@ -179,6 +205,28 @@ class OfflineStorageManager(private val context: Context) {
     suspend fun setAutoDownloadOnWifi(enabled: Boolean) {
         context.offlinePrefsDataStore.edit { prefs ->
             prefs[Keys.AUTO_DOWNLOAD_WIFI] = enabled
+        }
+        refreshStats()
+    }
+
+    suspend fun setDefaultVideoVisibility(visibility: String) {
+        val valid = if (visibility in setOf("public", "followers", "private")) visibility else "public"
+        context.offlinePrefsDataStore.edit { prefs ->
+            prefs[Keys.DEFAULT_VIDEO_VISIBILITY] = valid
+        }
+        refreshStats()
+    }
+
+    suspend fun setNotifyUnreadMessages(enabled: Boolean) {
+        context.offlinePrefsDataStore.edit { prefs ->
+            prefs[Keys.NOTIFY_UNREAD_MESSAGES] = enabled
+        }
+        refreshStats()
+    }
+
+    suspend fun setNotifyAppUpdates(enabled: Boolean) {
+        context.offlinePrefsDataStore.edit { prefs ->
+            prefs[Keys.NOTIFY_APP_UPDATES] = enabled
         }
         refreshStats()
     }

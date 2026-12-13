@@ -7,6 +7,13 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -56,8 +63,12 @@ import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSiz
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,6 +90,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.ui.components.LezonLogoMark
+import com.example.ui.components.LezonSplashScreen
 import com.example.ui.components.LezonToastOverlay
 import com.example.ui.screens.AdminScreen
 import com.example.ui.screens.AuthModalScreen
@@ -152,24 +164,46 @@ fun LezonApp(
     }
     val useRail = widthSizeClass != WindowWidthSizeClass.Compact
 
+    var minSplashElapsed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(850)
+        minSplashElapsed = true
+    }
+
+    val rootStage = when {
+        !uiState.isReady || !minSplashElapsed -> 0
+        !uiState.isAuthenticated -> 1
+        else -> 2
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(LezonBg)
     ) {
-        if (!uiState.isReady) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = LezonLime)
-            }
-        } else if (!uiState.isAuthenticated) {
-            AuthModalScreen(
-                isSupabaseConfigured = uiState.isSupabaseConfigured,
-                isAuthLoading = uiState.isAuthLoading,
-                onLogin = viewModel::login,
-                onRegister = viewModel::register,
-                onRecoverPassword = viewModel::recoverPassword
-            )
-        } else {
+        AnimatedContent(
+            targetState = rootStage,
+            transitionSpec = {
+                (fadeIn(tween(320)) + scaleIn(initialScale = 0.985f, animationSpec = tween(320))) togetherWith
+                    fadeOut(tween(240))
+            },
+            label = "root_stage_transition",
+            modifier = Modifier.fillMaxSize()
+        ) { stage ->
+            when (stage) {
+                0 -> {
+                    LezonSplashScreen(modifier = Modifier.fillMaxSize())
+                }
+                1 -> {
+                    AuthModalScreen(
+                        isSupabaseConfigured = uiState.isSupabaseConfigured,
+                        isAuthLoading = uiState.isAuthLoading,
+                        onLogin = viewModel::login,
+                        onRegister = viewModel::register,
+                        onRecoverPassword = viewModel::recoverPassword
+                    )
+                }
+                else -> {
             val navController = rememberNavController()
             val backStackEntry by navController.currentBackStackEntryAsState()
             val currentDestination = backStackEntry?.destination
@@ -214,7 +248,7 @@ fun LezonApp(
                         isCreate = isCreateRoute,
                         isMessages = isMessagesRoute,
                         isProfile = isProfileRoute,
-                        unreadCount = uiState.totalUnreadMessages,
+                        unreadCount = uiState.visibleUnreadMessagesCount,
                         onFeed = { navigateTopLevel(FeedRoute) },
                         onDiscover = { navigateTopLevel(DiscoverRoute) },
                         onCreate = { navigateTopLevel(CreateRoute) },
@@ -232,7 +266,7 @@ fun LezonApp(
                                 isDiscover = isDiscoverRoute,
                                 isMessages = isMessagesRoute,
                                 isProfile = isProfileRoute,
-                                unreadCount = uiState.totalUnreadMessages,
+                                unreadCount = uiState.visibleUnreadMessagesCount,
                                 onFeed = { navigateTopLevel(FeedRoute) },
                                 onDiscover = { navigateTopLevel(DiscoverRoute) },
                                 onCreate = { navigateTopLevel(CreateRoute) },
@@ -246,6 +280,60 @@ fun LezonApp(
                     NavHost(
                         navController = navController,
                         startDestination = FeedRoute,
+                        enterTransition = {
+                            val enteringDetail =
+                                targetState.destination.hasRoute<SettingsRoute>() ||
+                                    targetState.destination.hasRoute<AdminRoute>()
+                            if (enteringDetail) {
+                                slideIntoContainer(
+                                    towards = AnimatedContentTransitionScope.SlideDirection.Start,
+                                    animationSpec = tween(260)
+                                ) + fadeIn(tween(220))
+                            } else {
+                                fadeIn(tween(210))
+                            }
+                        },
+                        exitTransition = {
+                            val enteringDetail =
+                                targetState.destination.hasRoute<SettingsRoute>() ||
+                                    targetState.destination.hasRoute<AdminRoute>()
+                            if (enteringDetail) {
+                                slideOutOfContainer(
+                                    towards = AnimatedContentTransitionScope.SlideDirection.Start,
+                                    animationSpec = tween(260),
+                                    targetOffset = { it / 4 }
+                                ) + fadeOut(tween(200))
+                            } else {
+                                fadeOut(tween(180))
+                            }
+                        },
+                        popEnterTransition = {
+                            val poppingDetail =
+                                initialState.destination.hasRoute<SettingsRoute>() ||
+                                    initialState.destination.hasRoute<AdminRoute>()
+                            if (poppingDetail) {
+                                slideIntoContainer(
+                                    towards = AnimatedContentTransitionScope.SlideDirection.End,
+                                    animationSpec = tween(260),
+                                    initialOffset = { it / 4 }
+                                ) + fadeIn(tween(220))
+                            } else {
+                                fadeIn(tween(210))
+                            }
+                        },
+                        popExitTransition = {
+                            val poppingDetail =
+                                initialState.destination.hasRoute<SettingsRoute>() ||
+                                    initialState.destination.hasRoute<AdminRoute>()
+                            if (poppingDetail) {
+                                slideOutOfContainer(
+                                    towards = AnimatedContentTransitionScope.SlideDirection.End,
+                                    animationSpec = tween(260)
+                                ) + fadeOut(tween(200))
+                            } else {
+                                fadeOut(tween(180))
+                            }
+                        },
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(bottom = innerPadding.calculateBottomPadding())
@@ -325,14 +413,24 @@ fun LezonApp(
                             SettingsScreen(
                                 uiState = uiState,
                                 onBack = { navController.popBackStack() },
+                                onOpenEditProfile = {
+                                    viewModel.openEditProfile()
+                                    navigateTopLevel(ProfileRoute)
+                                },
+                                onRecoverPassword = viewModel::recoverPassword,
                                 onRefreshStorageStats = viewModel::refreshStorageStats,
                                 onClearAppCache = viewModel::clearAppCache,
                                 onSelectOfflineQuantity = viewModel::setOfflineTargetCount,
                                 onToggleAutoWifi = viewModel::setAutoDownloadOnWifi,
                                 onDownloadOfflineNow = viewModel::downloadOfflineVideosNow,
                                 onClearOfflineVideos = viewModel::clearOfflineVideos,
+                                onSetDefaultVisibility = viewModel::setDefaultVideoVisibility,
+                                onSetNotifyUnreadMessages = viewModel::setNotifyUnreadMessages,
+                                onSetNotifyAppUpdates = viewModel::setNotifyAppUpdates,
+                                onCheckUpdates = viewModel::checkForUpdatesManually,
                                 onOpenAdmin = ::tryOpenAdmin,
-                                onLogout = viewModel::logout
+                                onLogout = viewModel::logout,
+                                onShowMessage = viewModel::showToast
                             )
                         }
                         composable<AdminRoute> {
@@ -349,6 +447,8 @@ fun LezonApp(
                             )
                         }
                     }
+                }
+            }
                 }
             }
         }

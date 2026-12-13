@@ -266,7 +266,12 @@ class LezonRepository(
                 message = "Bem-vindo de volta, $nome! 👋"
             )
         } catch (e: Exception) {
-            AuthResult.Error(e.message ?: "Não foi possível entrar.")
+            AuthResult.Error(
+                com.example.util.LezonErrorMapper.toFriendlyMessage(
+                    e,
+                    "Não foi possível entrar agora. Confira seus dados e tente novamente."
+                )
+            )
         }
     }
 
@@ -313,7 +318,12 @@ class LezonRepository(
                 )
             }
         } catch (e: Exception) {
-            AuthResult.Error(e.message ?: "Não foi possível criar a conta.")
+            AuthResult.Error(
+                com.example.util.LezonErrorMapper.toFriendlyMessage(
+                    e,
+                    "Não foi possível criar a conta agora. Tente novamente."
+                )
+            )
         }
     }
 
@@ -660,6 +670,18 @@ class LezonRepository(
 
     suspend fun setAutoDownloadOnWifi(enabled: Boolean) {
         offlineStorage.setAutoDownloadOnWifi(enabled)
+    }
+
+    suspend fun setDefaultVideoVisibility(visibility: String) {
+        offlineStorage.setDefaultVideoVisibility(visibility)
+    }
+
+    suspend fun setNotifyUnreadMessages(enabled: Boolean) {
+        offlineStorage.setNotifyUnreadMessages(enabled)
+    }
+
+    suspend fun setNotifyAppUpdates(enabled: Boolean) {
+        offlineStorage.setNotifyAppUpdates(enabled)
     }
 
     suspend fun downloadOfflineVideosNow(videos: List<VideoEntity>): Result<Int> =

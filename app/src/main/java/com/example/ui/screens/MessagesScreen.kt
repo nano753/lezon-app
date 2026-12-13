@@ -57,8 +57,12 @@ import androidx.compose.ui.window.Dialog
 import com.example.data.local.ConversationSummary
 import com.example.data.local.MessageEntity
 import com.example.data.local.UserEntity
-import com.example.ui.components.LezonEmptyHint
+import com.example.ui.components.LezonDimens
+import com.example.ui.components.LezonEmptyIllustration
+import com.example.ui.components.LezonEmptyState
+import com.example.ui.components.LezonIconCircleButton
 import com.example.ui.components.LezonPageHeader
+import com.example.ui.components.MessagesLoadingSkeleton
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.VerifiedBadge
 import com.example.ui.theme.LezonBg
@@ -103,6 +107,14 @@ fun MessagesScreen(
             modifier = modifier
         )
     } else {
+        val showSkeleton = (uiState.isInitialSyncing || uiState.isRefreshing) &&
+            uiState.messages.isEmpty() &&
+            uiState.users.isEmpty()
+        if (showSkeleton) {
+            MessagesLoadingSkeleton(modifier = modifier)
+            return
+        }
+
         val conversations = remember(uiState.messages, uiState.users, uiState.currentUserId) {
             uiState.conversations
         }
@@ -112,46 +124,49 @@ fun MessagesScreen(
                 .fillMaxSize()
                 .background(LezonBg)
                 .statusBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 20.dp)
+                .padding(
+                    horizontal = LezonDimens.ScreenHorizontalPadding,
+                    vertical = LezonDimens.ScreenVerticalPadding
+                )
         ) {
             LezonPageHeader(
                 eyebrow = "MENSAGENS",
                 title = "Conversas",
                 trailing = {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        IconButton(
+                        LezonIconCircleButton(
+                            icon = Icons.Rounded.Refresh,
+                            contentDescription = "Atualizar conversas",
                             onClick = onRefresh,
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(LezonPanel2)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Atualizar conversas",
-                                tint = Color.White
-                            )
-                        }
-                        IconButton(
+                            size = 44.dp
+                        )
+                        LezonIconCircleButton(
+                            icon = Icons.Rounded.Add,
+                            contentDescription = "Nova conversa",
                             onClick = { showNewChatDialog = true },
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(LezonLime)
-                                .testTag("new_chat_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = "Nova conversa",
-                                tint = LezonDarkText
-                            )
-                        }
+                            containerColor = LezonLime,
+                            iconTint = LezonDarkText,
+                            size = 44.dp,
+                            modifier = Modifier.testTag("new_chat_button")
+                        )
                     }
                 }
             )
 
             if (conversations.isEmpty()) {
-                LezonEmptyHint("Nenhuma conversa ainda. Toque em + para conversar com alguém da LEZON.")
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    LezonEmptyState(
+                        illustration = LezonEmptyIllustration.MESSAGES,
+                        title = "Suas conversas aparecem aqui",
+                        subtitle = "Chame alguém de Portel para trocar uma ideia sobre um vídeo.",
+                        primaryActionLabel = "Nova conversa",
+                        onPrimaryAction = { showNewChatDialog = true },
+                        primaryActionTestTag = "empty_new_chat_button"
+                    )
+                }
             } else {
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
                     items(conversations, key = { it.partnerId }) { summary ->
@@ -188,7 +203,11 @@ fun MessagesScreen(
                         color = Color.White
                     )
                     if (otherUsers.isEmpty()) {
-                        LezonEmptyHint("Ainda não há outras pessoas cadastradas.")
+                        LezonEmptyState(
+                            illustration = LezonEmptyIllustration.USERS,
+                            title = "Sem pessoas disponíveis",
+                            subtitle = "Ainda não há outras contas cadastradas para iniciar conversa."
+                        )
                     } else {
                         LazyColumn {
                             items(otherUsers, key = { it.id }) { person ->
@@ -423,7 +442,11 @@ private fun ChatDetailView(
                     .fillMaxWidth(),
                 contentAlignment = Alignment.Center
             ) {
-                LezonEmptyHint("Envie a primeira mensagem para @${partner.username}.")
+                LezonEmptyState(
+                    illustration = LezonEmptyIllustration.CHAT,
+                    title = "Comece a conversa",
+                    subtitle = "Envie a primeira mensagem para @${partner.username}."
+                )
             }
         } else {
             LazyColumn(

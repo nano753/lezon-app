@@ -112,9 +112,9 @@ object LezonShareHelper {
 
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    error("Falha ao baixar o APK (HTTP ${response.code}).")
+                    error("Não foi possível baixar o aplicativo agora. Verifique sua conexão e tente novamente.")
                 }
-                val body = response.body ?: error("Resposta vazia ao baixar o APK.")
+                val body = response.body ?: error("Não recebemos os dados do aplicativo. Tente novamente.")
                 val totalBytes = body.contentLength()
                 var downloadedBytes = 0L
 

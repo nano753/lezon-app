@@ -11,7 +11,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -27,15 +26,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.rounded.Publish
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
@@ -59,8 +58,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.components.LezonDimens
 import com.example.ui.components.LezonNoticeBanner
 import com.example.ui.components.LezonPageHeader
+import com.example.ui.components.LezonPrimaryButton
+import com.example.ui.components.LezonSecondaryButton
 import com.example.ui.components.LezonVideoSurface
 import com.example.ui.theme.LezonBg
 import com.example.ui.theme.LezonDarkText
@@ -129,7 +131,10 @@ fun CreateVideoScreen(
             .background(LezonBg)
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 20.dp),
+            .padding(
+                horizontal = LezonDimens.ScreenHorizontalPadding,
+                vertical = LezonDimens.ScreenVerticalPadding
+            ),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         LezonPageHeader(
@@ -256,41 +261,27 @@ fun CreateVideoScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Button(
+            LezonPrimaryButton(
+                text = "Escolher vídeo",
+                leadingIcon = Icons.Rounded.VideoLibrary,
                 onClick = {
                     videoPickerLauncher.launch(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
                     )
                 },
                 enabled = !draft.isPublishing,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = LezonLime,
-                    contentColor = LezonDarkText
-                ),
-                shape = RoundedCornerShape(14.dp),
-                contentPadding = PaddingValues(vertical = 13.dp, horizontal = 12.dp),
                 modifier = Modifier
                     .weight(1f)
                     .testTag("pick_video_button")
-            ) {
-                Text("Escolher vídeo", fontWeight = FontWeight.Black)
-            }
-            OutlinedButton(
+            )
+            LezonSecondaryButton(
+                text = "Usar vídeo de exemplo",
                 onClick = { viewModel.useSampleVideo() },
                 enabled = !draft.isPublishing,
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = LezonPanel2,
-                    contentColor = Color.White
-                ),
-                border = BorderStroke(1.dp, LezonLine),
-                shape = RoundedCornerShape(14.dp),
-                contentPadding = PaddingValues(vertical = 13.dp, horizontal = 12.dp),
                 modifier = Modifier
                     .weight(1f)
                     .testTag("use_sample_video_button")
-            ) {
-                Text("Usar vídeo de exemplo", fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-            }
+            )
         }
 
         Text(
@@ -451,7 +442,8 @@ fun CreateVideoScreen(
         )
 
         LezonNoticeBanner(
-            text = "🎵 A LEZON não usa músicas famosas sem licença. Use o áudio original ou músicas livres de direitos para não ter o vídeo removido."
+            icon = Icons.Rounded.MusicNote,
+            text = "A LEZON não usa músicas famosas sem licença. Use o áudio original ou músicas livres de direitos para não ter o vídeo removido."
         )
 
         LezonDropdownField(
@@ -461,35 +453,17 @@ fun CreateVideoScreen(
             onSelect = { viewModel.updateDraftVisibility(it) }
         )
 
-        Button(
-            onClick = { viewModel.publishDraft(onPublished) },
+        LezonPrimaryButton(
+            text = if (draft.isPublishing) "Publicando na LEZON..." else "Publicar na LEZON",
+            leadingIcon = Icons.Rounded.Publish,
+            isLoading = draft.isPublishing,
             enabled = !draft.isPublishing && !draft.isProcessingPick,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = LezonLime,
-                contentColor = LezonDarkText
-            ),
-            shape = RoundedCornerShape(14.dp),
+            onClick = { viewModel.publishDraft(onPublished) },
+            height = 54.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(54.dp)
                 .testTag("publish_video_button")
-        ) {
-            if (draft.isPublishing) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CircularProgressIndicator(
-                        color = LezonDarkText,
-                        modifier = Modifier.size(20.dp),
-                        strokeWidth = 2.5.dp
-                    )
-                    Text("Publicando na LEZON...", fontWeight = FontWeight.Black)
-                }
-            } else {
-                Text("Publicar na LEZON", fontWeight = FontWeight.Black, fontSize = 16.sp)
-            }
-        }
+        )
 
         Spacer(modifier = Modifier.height(12.dp))
     }

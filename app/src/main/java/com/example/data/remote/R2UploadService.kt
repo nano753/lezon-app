@@ -70,13 +70,13 @@ class R2UploadService {
             val signResponse = client.newCall(signRequest).execute().use { res ->
                 val text = res.body?.string().orEmpty()
                 if (!res.isSuccessful) {
-                    error("Não foi possível obter a URL assinada do R2 (HTTP ${res.code}).")
+                    error("Não foi possível preparar o envio do vídeo agora. Tente novamente em instantes.")
                 }
                 json.decodeFromString<R2SignResponse>(text)
             }
 
             val presignedPutUrl = signResponse.uploadUrl ?: signResponse.signedUrl
-                ?: error("Resposta de assinatura do R2 sem uploadUrl.")
+                ?: error("Não foi possível preparar o envio do vídeo. Tente novamente.")
             val publicUrl = signResponse.publicUrl ?: signResponse.fileUrl
                 ?: presignedPutUrl.substringBefore("?")
 
@@ -115,7 +115,7 @@ class R2UploadService {
 
             client.newCall(putRequest).execute().use { res ->
                 if (!res.isSuccessful) {
-                    error("Falha ao enviar vídeo para o Cloudflare R2 (HTTP ${res.code}).")
+                    error("Não foi possível enviar o vídeo agora. Verifique sua conexão e tente novamente.")
                 }
             }
             R2UploadedMedia(publicVideoUrl = cleanPublicUrl)

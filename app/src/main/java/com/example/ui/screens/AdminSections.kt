@@ -18,12 +18,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.VideoLibrary
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -53,7 +51,12 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.ReportEntity
 import com.example.data.local.UserEntity
 import com.example.data.local.VideoEntity
+import com.example.ui.components.LezonDangerButton
+import com.example.ui.components.LezonDimens
+import com.example.ui.components.LezonEmptyIllustration
+import com.example.ui.components.LezonEmptyState
 import com.example.ui.components.LezonNoticeBanner
+import com.example.ui.components.LezonSecondaryButton
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.VerifiedBadge
 import com.example.ui.components.formatIsoDatePtBr
@@ -114,8 +117,10 @@ internal fun AdminVerifyAccountsSection(
         }
         if (filteredUsers.isEmpty()) {
             item {
-                AdminSectionEmptyState(
-                    message = "Nenhuma pessoa encontrada para \"${query.trim()}\"."
+                LezonEmptyState(
+                    illustration = LezonEmptyIllustration.USERS,
+                    title = "Nenhuma pessoa encontrada",
+                    subtitle = "Não encontramos contas para \"${query.trim()}\"."
                 )
             }
         } else {
@@ -180,8 +185,10 @@ internal fun AdminBansSection(
         }
         if (filteredUsers.isEmpty()) {
             item {
-                AdminSectionEmptyState(
-                    message = "Nenhum usuário encontrado para \"${query.trim()}\"."
+                LezonEmptyState(
+                    illustration = LezonEmptyIllustration.USERS,
+                    title = "Nenhum usuário encontrado",
+                    subtitle = "Não encontramos usuários para \"${query.trim()}\"."
                 )
             }
         } else {
@@ -218,8 +225,10 @@ internal fun AdminReportsSection(
     ) {
         if (pendingReports.isEmpty()) {
             item {
-                AdminSectionEmptyState(
-                    message = "Nenhuma denúncia pendente. A cidade está se comportando 😄"
+                LezonEmptyState(
+                    illustration = LezonEmptyIllustration.REPORTS,
+                    title = "Nenhuma denúncia pendente",
+                    subtitle = "Tudo tranquilo por aqui. A comunidade de Portel está em dia."
                 )
             }
         } else {
@@ -281,8 +290,10 @@ internal fun AdminVideosSection(
         }
         if (filteredVideos.isEmpty()) {
             item {
-                AdminSectionEmptyState(
-                    message = "Nenhum vídeo ativo encontrado."
+                LezonEmptyState(
+                    illustration = LezonEmptyIllustration.VIDEOS,
+                    title = "Nenhum vídeo ativo encontrado",
+                    subtitle = "Tente outro termo de busca ou aguarde novas publicações."
                 )
             }
         } else {
@@ -341,8 +352,10 @@ internal fun AdminUsersSection(
         }
         if (filteredUsers.isEmpty()) {
             item {
-                AdminSectionEmptyState(
-                    message = "Nenhum usuário encontrado."
+                LezonEmptyState(
+                    illustration = LezonEmptyIllustration.USERS,
+                    title = "Nenhum usuário encontrado",
+                    subtitle = "Tente buscar por outro nome, @usuário ou cidade."
                 )
             }
         } else {
@@ -483,7 +496,8 @@ internal fun AdminStorageSection(
 
         item {
             LezonNoticeBanner(
-                text = "💾 Estimativa Cloudflare R2: os primeiros 10 GB/mês são gratuitos. Acima disso, cerca de US$ 0,015 por GB/mês. Custo estimado atual: US$ $costStr/mês. Confira o preço vigente antes de contratar."
+                icon = Icons.Rounded.CloudQueue,
+                text = "Estimativa Cloudflare R2: os primeiros 10 GB/mês são gratuitos. Acima disso, cerca de US$ 0,015 por GB/mês. Custo estimado atual: US$ $costStr/mês. Confira o preço vigente antes de contratar."
             )
         }
     }
@@ -563,33 +577,6 @@ private fun AdminSearchField(
             .fillMaxWidth()
             .testTag(testTag)
     )
-}
-
-@Composable
-private fun AdminSectionEmptyState(message: String) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = LezonPanel,
-        border = BorderStroke(1.dp, LezonLine),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.CheckCircleOutline,
-                contentDescription = null,
-                tint = LezonLime
-            )
-            Text(
-                text = message,
-                color = LezonMuted,
-                style = MaterialTheme.typography.bodyMedium
-            )
-        }
-    }
 }
 
 @Composable
@@ -756,29 +743,18 @@ private fun AdminReportCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedButton(
+                LezonSecondaryButton(
+                    text = "Manter vídeo",
                     onClick = onKeepVideo,
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = LezonPanel2,
-                        contentColor = Color.White
-                    ),
-                    border = BorderStroke(1.dp, LezonLine),
-                    shape = RoundedCornerShape(12.dp),
+                    height = LezonDimens.CompactButtonHeight,
                     modifier = Modifier.weight(1f)
-                ) {
-                    Text("Manter vídeo", fontWeight = FontWeight.Bold)
-                }
-                Button(
+                )
+                LezonDangerButton(
+                    text = "Remover vídeo",
                     onClick = onRemoveVideo,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = LezonDanger,
-                        contentColor = Color.White
-                    ),
-                    shape = RoundedCornerShape(12.dp),
+                    height = LezonDimens.CompactButtonHeight,
                     modifier = Modifier.weight(1f)
-                ) {
-                    Text("Remover vídeo", fontWeight = FontWeight.Black)
-                }
+                )
             }
         }
     }
@@ -916,7 +892,7 @@ private fun AdminVideoRow(
                         VerifiedBadge(size = 13.dp)
                     }
                     Text(
-                        text = "• ♥ ${formatNumberPtBr(video.likes)} • ${video.sizeMB} MB • ${video.visibility}",
+                        text = "• ${formatNumberPtBr(video.likes)} curtida(s) • ${video.sizeMB} MB • ${video.visibility}",
                         color = LezonMuted,
                         style = MaterialTheme.typography.bodySmall,
                         maxLines = 1,

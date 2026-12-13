@@ -8,12 +8,17 @@ import android.os.Build
 import android.view.LayoutInflater
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -21,6 +26,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,6 +53,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -60,23 +67,30 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -139,6 +153,7 @@ fun LezonVideoSurface(
     restartTrigger: Int = 0,
     onProgressChanged: ((Float) -> Unit)? = null,
     onTapPlayToggle: ((Boolean) -> Unit)? = null,
+    onDoubleTapLike: ((Offset) -> Unit)? = null,
     onVideoEnded: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -254,29 +269,38 @@ fun LezonVideoSurface(
         Modifier
     }
 
+    val currentOnTapPlayToggle by rememberUpdatedState(onTapPlayToggle)
+    val currentOnDoubleTapLike by rememberUpdatedState(onDoubleTapLike)
+
     Box(
         modifier = modifier
             .then(
-                if (onTapPlayToggle != null) {
-                    Modifier.clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) {
-                        if (hasPlaybackError) {
-                            hasPlaybackError = false
-                            exoPlayer.prepare()
-                            exoPlayer.playWhenReady = true
-                        } else if (exoPlayer.isPlaying) {
-                            userPaused = true
-                            exoPlayer.pause()
-                            onTapPlayToggle(false)
-                        } else {
-                            userPaused = false
-                            isMuted = false
-                            exoPlayer.volume = 1f
-                            exoPlayer.play()
-                            onTapPlayToggle(true)
-                        }
+                if (onTapPlayToggle != null || onDoubleTapLike != null) {
+                    Modifier.pointerInput(exoPlayer) {
+                        detectTapGestures(
+                            onTap = {
+                                if (hasPlaybackError) {
+                                    hasPlaybackError = false
+                                    exoPlayer.prepare()
+                                    exoPlayer.playWhenReady = true
+                                } else if (exoPlayer.isPlaying) {
+                                    userPaused = true
+                                    exoPlayer.pause()
+                                    currentOnTapPlayToggle?.invoke(false)
+                                } else {
+                                    userPaused = false
+                                    isMuted = false
+                                    exoPlayer.volume = 1f
+                                    exoPlayer.play()
+                                    currentOnTapPlayToggle?.invoke(true)
+                                }
+                            },
+                            onDoubleTap = currentOnDoubleTapLike?.let { callback ->
+                                { offset ->
+                                    callback(offset)
+                                }
+                            }
+                        )
                     }
                 } else {
                     Modifier
@@ -319,17 +343,32 @@ fun LezonVideoSurface(
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(24.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(28.dp)
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.08f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WifiOff,
+                            contentDescription = null,
+                            tint = LezonLime,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
                     Text(
-                        text = "Não foi possível carregar o vídeo",
+                        text = "Não foi possível carregar este vídeo",
                         color = Color.White,
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center
                     )
                     Text(
-                        text = "Toque para tentar novamente",
+                        text = "Verifique sua conexão e toque na tela para tentar novamente",
                         color = LezonMuted,
                         style = MaterialTheme.typography.bodySmall,
                         textAlign = TextAlign.Center
@@ -365,10 +404,13 @@ fun FeedVideoCard(
     var showEndCard by remember(video.id) { mutableStateOf(false) }
     var restartTrigger by remember(video.id) { mutableIntStateOf(0) }
     var endCardTimerKey by remember(video.id) { mutableIntStateOf(0) }
+    var nextHeartId by remember { mutableIntStateOf(0) }
+    val heartBursts = remember(video.id) { mutableStateListOf<DoubleTapHeartBurst>() }
 
     LaunchedEffect(isActive) {
         if (!isActive) {
             showEndCard = false
+            heartBursts.clear()
         }
     }
 
@@ -423,6 +465,14 @@ fun FeedVideoCard(
             onProgressChanged = { progress = it },
             onTapPlayToggle = { playing ->
                 flashIcon = if (playing) Icons.Rounded.PlayArrow else Icons.Rounded.Pause
+            },
+            onDoubleTapLike = { tapOffset ->
+                val id = nextHeartId++
+                val tilt = listOf(-16f, -8f, 0f, 10f, 16f)[id % 5]
+                heartBursts.add(DoubleTapHeartBurst(id = id, offset = tapOffset, tiltDegrees = tilt))
+                if (!isLiked) {
+                    onToggleLike()
+                }
             },
             onVideoEnded = {
                 progress = 1f
@@ -609,6 +659,7 @@ fun FeedVideoCard(
                 label = formatNumberPtBr(video.likes),
                 contentDescription = "Curtir",
                 bubbleColor = if (isLiked) LezonPink else Color(0x9E14141E),
+                isHighlighted = isLiked,
                 onClick = onToggleLike,
                 testTag = "like_button_${video.id}"
             )
@@ -625,6 +676,7 @@ fun FeedVideoCard(
                 label = if (isSaved) "Salvo" else "Salvar",
                 contentDescription = "Salvar",
                 bubbleColor = if (isSaved) LezonPurple else Color(0x9E14141E),
+                isHighlighted = isSaved,
                 onClick = onToggleSave,
                 testTag = "save_button_${video.id}"
             )
@@ -645,6 +697,15 @@ fun FeedVideoCard(
                 testTag = "report_button_${video.id}"
             )
         }
+        }
+
+        heartBursts.forEach { burst ->
+            androidx.compose.runtime.key(burst.id) {
+                DoubleTapHeartOverlay(
+                    burst = burst,
+                    onFinished = { heartBursts.removeAll { it.id == burst.id } }
+                )
+            }
         }
 
         AnimatedVisibility(
@@ -901,6 +962,67 @@ private fun VideoEndCardOverlay(
     }
 }
 
+private data class DoubleTapHeartBurst(
+    val id: Int,
+    val offset: Offset,
+    val tiltDegrees: Float
+)
+
+@Composable
+private fun DoubleTapHeartOverlay(
+    burst: DoubleTapHeartBurst,
+    onFinished: () -> Unit
+) {
+    val scale = remember { Animatable(0.35f) }
+    val alpha = remember { Animatable(1f) }
+    val risePx = remember { Animatable(0f) }
+    val density = LocalDensity.current
+    val heartSizePx = with(density) { 96.dp.toPx() }
+    val maxRisePx = with(density) { 64.dp.toPx() }
+
+    LaunchedEffect(burst.id) {
+        scale.animateTo(
+            targetValue = 1.25f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMedium
+            )
+        )
+        scale.animateTo(1.0f, animationSpec = tween(110))
+    }
+
+    LaunchedEffect(burst.id) {
+        delay(180)
+        risePx.animateTo(
+            targetValue = -maxRisePx,
+            animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing)
+        )
+    }
+
+    LaunchedEffect(burst.id) {
+        delay(220)
+        alpha.animateTo(0f, animationSpec = tween(durationMillis = 420))
+        onFinished()
+    }
+
+    Icon(
+        imageVector = Icons.Rounded.Favorite,
+        contentDescription = null,
+        tint = LezonPink,
+        modifier = Modifier
+            .offset {
+                IntOffset(
+                    x = (burst.offset.x - heartSizePx / 2f).toInt(),
+                    y = (burst.offset.y - heartSizePx / 2f + risePx.value).toInt()
+                )
+            }
+            .size(96.dp)
+            .scale(scale.value)
+            .rotate(burst.tiltDegrees)
+            .alpha(alpha.value)
+    )
+}
+
 @Composable
 private fun FeedActionBubble(
     icon: ImageVector,
@@ -908,11 +1030,26 @@ private fun FeedActionBubble(
     contentDescription: String,
     bubbleColor: Color,
     onClick: () -> Unit,
-    testTag: String
+    testTag: String,
+    isHighlighted: Boolean = false
 ) {
+    val animatedBubbleColor by animateColorAsState(
+        targetValue = bubbleColor,
+        animationSpec = tween(durationMillis = 220),
+        label = "bubbleColor"
+    )
+    val iconScale by animateFloatAsState(
+        targetValue = if (isHighlighted) 1.16f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "actionIconScale"
+    )
+
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier
             .minimumInteractiveComponentSize()
             .clickable(onClick = onClick)
@@ -922,21 +1059,23 @@ private fun FeedActionBubble(
             modifier = Modifier
                 .size(48.dp)
                 .clip(CircleShape)
-                .background(bubbleColor),
+                .background(animatedBubbleColor),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 tint = Color.White,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier
+                    .size(24.dp)
+                    .scale(iconScale)
             )
         }
         Text(
             text = label,
             color = Color.White,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.ExtraBold
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold
         )
     }
 }

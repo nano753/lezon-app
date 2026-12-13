@@ -43,6 +43,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.UserEntity
 import com.example.data.local.VideoEntity
+import com.example.ui.components.DiscoverLoadingSkeleton
+import com.example.ui.components.LezonDimens
+import com.example.ui.components.LezonEmptyIllustration
+import com.example.ui.components.LezonEmptyState
 import com.example.ui.components.LezonPageHeader
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.VerifiedBadge
@@ -90,12 +94,21 @@ fun DiscoverScreen(
         }
     }
 
+    val showSkeleton = (uiState.isInitialSyncing || uiState.isRefreshing) && uiState.videos.isEmpty() && uiState.users.isEmpty()
+    if (showSkeleton) {
+        DiscoverLoadingSkeleton(modifier = modifier)
+        return
+    }
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .background(LezonBg)
             .statusBarsPadding(),
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 20.dp),
+        contentPadding = PaddingValues(
+            horizontal = LezonDimens.ScreenHorizontalPadding,
+            vertical = LezonDimens.ScreenVerticalPadding
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -216,11 +229,10 @@ fun DiscoverScreen(
 
             if (matchedUsers.isEmpty() && matchedVideos.isEmpty()) {
                 item {
-                    Text(
-                        text = "Nada encontrado para “${uiState.searchQuery.trim()}”. Tente #Portel ou o nome de uma pessoa.",
-                        color = LezonMuted,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(vertical = 8.dp)
+                    LezonEmptyState(
+                        illustration = LezonEmptyIllustration.SEARCH,
+                        title = "Nenhum resultado encontrado",
+                        subtitle = "Não encontramos nada para “${uiState.searchQuery.trim()}”. Tente buscar por #Portel ou pelo @ de alguém."
                     )
                 }
             }
@@ -235,13 +247,23 @@ fun DiscoverScreen(
             )
         }
 
-        val trendingRows = trendingVideos.chunked(3)
-        items(trendingRows) { rowVideos ->
-            VideoGridRow(
-                videos = rowVideos,
-                usernameFor = { uiState.userById(it.authorId).username },
-                onVideoClick = onJumpToVideo
-            )
+        if (trendingVideos.isEmpty()) {
+            item {
+                LezonEmptyState(
+                    illustration = LezonEmptyIllustration.VIDEOS,
+                    title = "Sem vídeos em alta ainda",
+                    subtitle = "Assim que novos vídeos públicos forem publicados em Portel, eles vão aparecer aqui."
+                )
+            }
+        } else {
+            val trendingRows = trendingVideos.chunked(3)
+            items(trendingRows) { rowVideos ->
+                VideoGridRow(
+                    videos = rowVideos,
+                    usernameFor = { uiState.userById(it.authorId).username },
+                    onVideoClick = onJumpToVideo
+                )
+            }
         }
     }
 }

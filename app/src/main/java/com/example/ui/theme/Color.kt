@@ -5,6 +5,8 @@ import androidx.compose.ui.graphics.Color
 val LezonBg = Color(0xFF08080D)
 val LezonPanel = Color(0xFF12121B)
 val LezonPanel2 = Color(0xFF1A1A28)
+val LezonSkeletonBase = Color(0xFF1E1E2B)
+val LezonSkeletonHighlight = Color(0xFF2D2D40)
 val LezonLine = Color(0x1FFFFFFF)
 val LezonText = Color(0xFFFFFFFF)
 val LezonMuted = Color(0xFFB9B9C9)

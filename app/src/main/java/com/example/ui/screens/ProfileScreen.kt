@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -22,14 +23,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.GroupAdd
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -52,12 +56,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import com.example.ui.components.LezonEmptyHint
+import com.example.ui.components.LezonDimens
+import com.example.ui.components.LezonEmptyIllustration
+import com.example.ui.components.LezonEmptyState
+import com.example.ui.components.LezonIconCircleButton
+import com.example.ui.components.LezonPrimaryButton
+import com.example.ui.components.LezonSecondaryButton
+import com.example.ui.components.ProfileLoadingSkeleton
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.VerifiedBadge
 import com.example.ui.components.formatNumberPtBr
 import com.example.ui.theme.LezonBg
-import com.example.ui.theme.LezonDarkText
 import com.example.ui.theme.LezonLime
 import com.example.ui.theme.LezonLine
 import com.example.ui.theme.LezonMuted
@@ -85,6 +94,12 @@ fun ProfileScreen(
     val user = uiState.currentUser ?: return
     val context = LocalContext.current
 
+    val showSkeleton = (uiState.isInitialSyncing || uiState.isRefreshing) && uiState.users.isEmpty()
+    if (showSkeleton) {
+        ProfileLoadingSkeleton(modifier = modifier)
+        return
+    }
+
     val ownVideos = remember(uiState.videos, user.id) {
         uiState.videos.filter { it.authorId == user.id && !it.removed }
     }
@@ -98,7 +113,10 @@ fun ProfileScreen(
             .fillMaxSize()
             .background(LezonBg)
             .statusBarsPadding(),
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 22.dp),
+        contentPadding = PaddingValues(
+            horizontal = LezonDimens.ScreenHorizontalPadding,
+            vertical = LezonDimens.ScreenVerticalPadding
+        ),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
@@ -110,16 +128,13 @@ fun ProfileScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    IconButton(
+                    LezonIconCircleButton(
+                        icon = Icons.Rounded.Settings,
+                        contentDescription = "Abrir configurações",
                         onClick = onOpenSettings,
+                        size = 44.dp,
                         modifier = Modifier.testTag("profile_settings_icon_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = "Abrir configurações",
-                            tint = Color.White
-                        )
-                    }
+                    )
                 }
                 UserAvatar(
                     user = user,
@@ -164,13 +179,24 @@ fun ProfileScreen(
                     }
                 }
                 if (user.city.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "📍 ${user.city}",
-                        color = LezonLime,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.LocationOn,
+                            contentDescription = null,
+                            tint = LezonLime,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = user.city,
+                            color = LezonLime,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
@@ -208,18 +234,16 @@ fun ProfileScreen(
                     verticalArrangement = Arrangement.spacedBy(9.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Button(
+                    LezonPrimaryButton(
+                        text = "Editar perfil",
+                        leadingIcon = Icons.Rounded.Edit,
                         onClick = onOpenEditProfile,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = LezonLime,
-                            contentColor = LezonDarkText
-                        ),
-                        shape = RoundedCornerShape(14.dp),
+                        height = LezonDimens.CompactButtonHeight,
                         modifier = Modifier.testTag("edit_profile_button")
-                    ) {
-                        Text("Editar perfil", fontWeight = FontWeight.Black)
-                    }
-                    OutlinedButton(
+                    )
+                    LezonSecondaryButton(
+                        text = "Compartilhar perfil",
+                        leadingIcon = Icons.Rounded.Share,
                         onClick = {
                             LezonShareHelper.shareText(
                                 context = context,
@@ -228,17 +252,14 @@ fun ProfileScreen(
                                 chooserTitle = "Compartilhar perfil na LEZON"
                             )
                         },
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = LezonPanel2,
-                            contentColor = Color.White
-                        ),
-                        border = BorderStroke(1.dp, LezonLine),
-                        shape = RoundedCornerShape(14.dp),
+                        height = LezonDimens.CompactButtonHeight,
                         modifier = Modifier.testTag("share_profile_button")
-                    ) {
-                        Text("Compartilhar perfil", fontWeight = FontWeight.Bold)
-                    }
-                    OutlinedButton(
+                    )
+                    LezonSecondaryButton(
+                        text = "Convidar amigos",
+                        leadingIcon = Icons.Rounded.GroupAdd,
+                        contentColor = LezonLime,
+                        borderColor = LezonLime.copy(alpha = 0.5f),
                         onClick = {
                             LezonShareHelper.shareText(
                                 context = context,
@@ -247,51 +268,34 @@ fun ProfileScreen(
                                 chooserTitle = "Convidar amigos para a LEZON"
                             )
                         },
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = LezonPanel2,
-                            contentColor = LezonLime
-                        ),
-                        border = BorderStroke(1.dp, LezonLime.copy(alpha = 0.5f)),
-                        shape = RoundedCornerShape(14.dp),
+                        height = LezonDimens.CompactButtonHeight,
                         modifier = Modifier.testTag("invite_friends_button")
-                    ) {
-                        Text("Convidar amigos", fontWeight = FontWeight.Bold)
-                    }
-                    OutlinedButton(
+                    )
+                    LezonSecondaryButton(
+                        text = "Configurações",
+                        leadingIcon = Icons.Rounded.Settings,
                         onClick = onOpenSettings,
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = LezonPanel2,
-                            contentColor = Color.White
-                        ),
-                        border = BorderStroke(1.dp, LezonLine),
-                        shape = RoundedCornerShape(14.dp),
+                        height = LezonDimens.CompactButtonHeight,
                         modifier = Modifier.testTag("profile_settings_button")
-                    ) {
-                        Text("Configurações", fontWeight = FontWeight.Bold)
-                    }
-                    OutlinedButton(
+                    )
+                    LezonSecondaryButton(
+                        text = "Sair",
+                        leadingIcon = Icons.AutoMirrored.Rounded.Logout,
                         onClick = onLogout,
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = LezonPanel2,
-                            contentColor = Color.White
-                        ),
-                        border = BorderStroke(1.dp, LezonLine),
-                        shape = RoundedCornerShape(14.dp),
+                        height = LezonDimens.CompactButtonHeight,
                         modifier = Modifier.testTag("logout_button")
-                    ) {
-                        Text("Sair", fontWeight = FontWeight.Bold)
-                    }
+                    )
                 }
 
                 if (user.role == "admin") {
                     Spacer(modifier = Modifier.height(18.dp))
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(18.dp),
                         border = BorderStroke(1.dp, LezonLime.copy(alpha = 0.4f)),
                         color = Color.Transparent,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(18.dp))
                             .background(
                                 Brush.linearGradient(
                                     colors = listOf(
@@ -303,18 +307,44 @@ fun ProfileScreen(
                             .clickable(onClick = onOpenAdmin)
                             .testTag("profile_admin_entry")
                     ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                text = "⚙ Painel do administrador",
-                                color = Color.White,
-                                fontWeight = FontWeight.Black,
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "Usuários, vídeos, denúncias, armazenamento e custo estimado",
-                                color = LezonMuted,
-                                style = MaterialTheme.typography.bodySmall
+                        Row(
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(LezonLime.copy(alpha = 0.18f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AdminPanelSettings,
+                                    contentDescription = null,
+                                    tint = LezonLime,
+                                    modifier = Modifier.size(LezonDimens.IconStandardSize)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Painel do administrador",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Usuários, vídeos, denúncias, armazenamento e APK",
+                                    color = LezonMuted,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = LezonLime,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
@@ -347,11 +377,21 @@ fun ProfileScreen(
 
         if (shownVideos.isEmpty()) {
             item {
-                LezonEmptyHint(
-                    text = if (uiState.profileTab == ProfileTab.SAVED) {
-                        "Nenhum vídeo salvo ainda. Toque em 🔖 em um vídeo do feed."
+                LezonEmptyState(
+                    illustration = if (uiState.profileTab == ProfileTab.SAVED) {
+                        LezonEmptyIllustration.SAVED
                     } else {
-                        "Você ainda não publicou. Toque no botão + e mostre Portel para o mundo."
+                        LezonEmptyIllustration.VIDEOS
+                    },
+                    title = if (uiState.profileTab == ProfileTab.SAVED) {
+                        "Nenhum vídeo salvo ainda"
+                    } else {
+                        "Seu perfil ainda está vazio"
+                    },
+                    subtitle = if (uiState.profileTab == ProfileTab.SAVED) {
+                        "Toque no ícone de salvar em qualquer vídeo do feed para vê-lo aqui."
+                    } else {
+                        "Toque no botão + abaixo e compartilhe momentos de Portel com a galera."
                     }
                 )
             }
@@ -480,33 +520,22 @@ fun ProfileScreen(
                             .padding(top = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        OutlinedButton(
+                        LezonSecondaryButton(
+                            text = "Cancelar",
                             onClick = onCloseEditProfile,
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = LezonPanel2,
-                                contentColor = Color.White
-                            ),
-                            border = BorderStroke(1.dp, LezonLine),
-                            shape = RoundedCornerShape(14.dp),
+                            height = LezonDimens.CompactButtonHeight,
                             modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Cancelar", fontWeight = FontWeight.Bold)
-                        }
-                        Button(
+                        )
+                        LezonPrimaryButton(
+                            text = "Salvar",
                             onClick = {
                                 onSaveProfile(editName, editUsername, editCity, editPhotoUrl, editBio, editColor)
                             },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = LezonLime,
-                                contentColor = LezonDarkText
-                            ),
-                            shape = RoundedCornerShape(14.dp),
+                            height = LezonDimens.CompactButtonHeight,
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("edit_profile_save_button")
-                        ) {
-                            Text("Salvar", fontWeight = FontWeight.Black)
-                        }
+                        )
                     }
                 }
             }

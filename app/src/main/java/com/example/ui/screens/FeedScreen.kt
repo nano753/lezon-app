@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,15 +32,12 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
@@ -69,14 +68,20 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.data.local.CommentEntity
 import com.example.data.local.VideoEntity
+import com.example.ui.components.FeedLoadingSkeleton
 import com.example.ui.components.FeedVideoCard
-import com.example.ui.components.LezonEmptyHint
+import com.example.ui.components.LezonDangerButton
+import com.example.ui.components.LezonDimens
+import com.example.ui.components.LezonEmptyIllustration
+import com.example.ui.components.LezonEmptyState
+import com.example.ui.components.LezonErrorStateCard
+import com.example.ui.components.LezonIconCircleButton
+import com.example.ui.components.LezonPrimaryButton
+import com.example.ui.components.LezonSecondaryButton
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.VerifiedBadge
 import com.example.ui.components.formatIsoDatePtBr
 import com.example.ui.theme.LezonBg
-import com.example.ui.theme.LezonDanger
-import com.example.ui.theme.LezonDarkText
 import com.example.ui.theme.LezonLime
 import com.example.ui.theme.LezonLine
 import com.example.ui.theme.LezonMuted
@@ -140,54 +145,48 @@ fun FeedScreen(
             .fillMaxSize()
             .background(Color.Black)
     ) {
-        if (videos.isEmpty()) {
-            Column(
+        val showFeedSkeleton = (uiState.isInitialSyncing || uiState.isRefreshing) && videos.isEmpty()
+        if (showFeedSkeleton) {
+            FeedLoadingSkeleton(modifier = Modifier.fillMaxSize())
+        } else if (videos.isEmpty() && uiState.loadErrorMessage != null) {
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(LezonBg)
-                    .padding(30.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = "Nada por aqui ainda",
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Black
+                LezonErrorStateCard(
+                    message = uiState.loadErrorMessage,
+                    onRetry = onRefresh
                 )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Siga pessoas de Portel ou publique o primeiro vídeo.",
-                    color = LezonMuted,
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center
+            }
+        } else if (videos.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(LezonBg),
+                contentAlignment = Alignment.Center
+            ) {
+                LezonEmptyState(
+                    illustration = LezonEmptyIllustration.FEED,
+                    title = if (uiState.feedTab == FeedTab.FOLLOWING) {
+                        "Seu feed de seguidos está vazio"
+                    } else {
+                        "Nada por aqui ainda"
+                    },
+                    subtitle = if (uiState.feedTab == FeedTab.FOLLOWING) {
+                        "Siga criadores de Portel para ver os novos vídeos deles aqui."
+                    } else {
+                        "Publique o primeiro vídeo ou atualize para descobrir novidades de Portel."
+                    },
+                    primaryActionLabel = "Criar vídeo",
+                    onPrimaryAction = onOpenCreate,
+                    primaryActionTestTag = "feed_empty_create_button",
+                    secondaryActionLabel = "Atualizar",
+                    onSecondaryAction = onRefresh,
+                    secondaryActionTestTag = "feed_empty_refresh_button"
                 )
-                Spacer(modifier = Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(
-                        onClick = onOpenCreate,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = LezonLime,
-                            contentColor = LezonDarkText
-                        ),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.testTag("feed_empty_create_button")
-                    ) {
-                        Text("Criar vídeo", fontWeight = FontWeight.Black)
-                    }
-                    OutlinedButton(
-                        onClick = onRefresh,
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = LezonPanel2,
-                            contentColor = Color.White
-                        ),
-                        border = BorderStroke(1.dp, LezonLine),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.testTag("feed_empty_refresh_button")
-                    ) {
-                        Text("Atualizar", fontWeight = FontWeight.Bold)
-                    }
-                }
             }
         } else {
             VerticalPager(
@@ -253,20 +252,14 @@ fun FeedScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                IconButton(
+                LezonIconCircleButton(
+                    icon = Icons.Rounded.Settings,
+                    contentDescription = "Abrir configurações",
                     onClick = onOpenSettings,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.28f))
-                        .testTag("feed_settings_shortcut")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Settings,
-                        contentDescription = "Abrir configurações",
-                        tint = Color.White
-                    )
-                }
+                    containerColor = Color.Black.copy(alpha = 0.34f),
+                    size = 44.dp,
+                    modifier = Modifier.testTag("feed_settings_shortcut")
+                )
 
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(22.dp),
@@ -287,34 +280,22 @@ fun FeedScreen(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    IconButton(
+                    LezonIconCircleButton(
+                        icon = Icons.Rounded.Refresh,
+                        contentDescription = "Atualizar feed",
                         onClick = onRefresh,
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.28f))
-                            .testTag("feed_refresh_shortcut")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Atualizar feed",
-                            tint = Color.White
-                        )
-                    }
-                    IconButton(
+                        containerColor = Color.Black.copy(alpha = 0.34f),
+                        size = 44.dp,
+                        modifier = Modifier.testTag("feed_refresh_shortcut")
+                    )
+                    LezonIconCircleButton(
+                        icon = Icons.Rounded.Search,
+                        contentDescription = "Buscar",
                         onClick = onOpenDiscover,
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.28f))
-                            .testTag("feed_discover_shortcut")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = "Buscar",
-                            tint = Color.White
-                        )
-                    }
+                        containerColor = Color.Black.copy(alpha = 0.34f),
+                        size = 44.dp,
+                        modifier = Modifier.testTag("feed_discover_shortcut")
+                    )
                 }
             }
         }
@@ -384,7 +365,11 @@ fun FeedScreen(
                             .fillMaxWidth(),
                         contentAlignment = Alignment.Center
                     ) {
-                        LezonEmptyHint("Ainda não há comentários. Seja a primeira pessoa a comentar.")
+                        LezonEmptyState(
+                            illustration = LezonEmptyIllustration.COMMENTS,
+                            title = "Nenhum comentário ainda",
+                            subtitle = "Quebre o gelo e deixe o primeiro comentário deste vídeo."
+                        )
                     }
                 } else {
                     LazyColumn(
@@ -430,24 +415,17 @@ fun FeedScreen(
                             .weight(1f)
                             .testTag("comment_input")
                     )
-                    Button(
+                    LezonPrimaryButton(
+                        text = "Enviar",
                         onClick = {
                             if (commentText.isNotBlank()) {
                                 onAddComment(commentText)
                                 commentText = ""
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = LezonLime,
-                            contentColor = LezonDarkText
-                        ),
-                        shape = RoundedCornerShape(13.dp),
-                        modifier = Modifier
-                            .height(52.dp)
-                            .testTag("comment_send_button")
-                    ) {
-                        Text("Enviar", fontWeight = FontWeight.Black)
-                    }
+                        height = 52.dp,
+                        modifier = Modifier.testTag("comment_send_button")
+                    )
                 }
             }
         }
@@ -543,31 +521,20 @@ fun FeedScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        OutlinedButton(
+                        LezonSecondaryButton(
+                            text = "Cancelar",
                             onClick = onCloseReport,
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = LezonPanel2,
-                                contentColor = Color.White
-                            ),
-                            border = BorderStroke(1.dp, LezonLine),
-                            shape = RoundedCornerShape(14.dp),
+                            height = LezonDimens.CompactButtonHeight,
                             modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Cancelar", fontWeight = FontWeight.Bold)
-                        }
-                        Button(
+                        )
+                        LezonDangerButton(
+                            text = "Enviar denúncia",
                             onClick = { onSubmitReport(selectedReason, details) },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = LezonDanger,
-                                contentColor = Color.White
-                            ),
-                            shape = RoundedCornerShape(14.dp),
+                            height = LezonDimens.CompactButtonHeight,
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("report_submit_button")
-                        ) {
-                            Text("Enviar denúncia", fontWeight = FontWeight.Black)
-                        }
+                        )
                     }
                 }
             }
@@ -582,6 +549,11 @@ private fun FeedHeaderTab(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val indicatorWidth by animateDpAsState(
+        targetValue = if (selected) 34.dp else 0.dp,
+        animationSpec = tween(durationMillis = 220),
+        label = "feedHeaderTabWidth"
+    )
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
@@ -590,16 +562,16 @@ private fun FeedHeaderTab(
     ) {
         Text(
             text = title,
-            color = if (selected) Color.White else Color.White.copy(alpha = 0.72f),
-            fontWeight = FontWeight.ExtraBold,
-            fontSize = 15.sp
+            color = if (selected) Color.White else Color.White.copy(alpha = 0.68f),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold
         )
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(5.dp))
         Box(
             modifier = Modifier
-                .width(if (selected) 36.dp else 0.dp)
+                .width(indicatorWidth)
                 .height(3.dp)
-                .background(LezonLime, RoundedCornerShape(2.dp))
+                .background(LezonLime, RoundedCornerShape(999.dp))
         )
     }
 }
@@ -700,18 +672,12 @@ private fun OptionalUpdateBannerCard(
                     style = MaterialTheme.typography.bodySmall
                 )
             }
-            Button(
+            LezonPrimaryButton(
+                text = "Atualizar agora",
                 onClick = onUpdateNow,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = LezonLime,
-                    contentColor = LezonDarkText
-                ),
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                height = LezonDimens.CompactButtonHeight,
                 modifier = Modifier.testTag("optional_update_now_button")
-            ) {
-                Text("Atualizar agora", fontWeight = FontWeight.Black, style = MaterialTheme.typography.labelLarge)
-            }
+            )
         }
     }
 }

@@ -10,6 +10,7 @@ import com.example.data.remote.AppUpdateChecker
 import com.example.data.remote.AppVersionInfo
 import com.example.data.repository.AuthResult
 import com.example.data.repository.LezonRepository
+import com.example.util.LezonErrorMapper
 import com.example.util.LezonShareHelper
 import java.io.File
 import kotlinx.coroutines.Job
@@ -42,6 +43,10 @@ class LezonViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch {
             repository.refreshStorageStats()
+            val defaultVis = repository.offlineState.value.defaultVideoVisibility
+            localUi.update {
+                it.copy(createDraft = it.createDraft.copy(visibility = defaultVis))
+            }
         }
         viewModelScope.launch {
             val update = updateChecker.checkForUpdate()
@@ -66,12 +71,20 @@ class LezonViewModel(application: Application) : AndroidViewModel(application) {
                     repository.snapshot.value.users.none { it.id == userId }
                 ) {
                     launch {
+                        localUi.update { it.copy(isInitialSyncing = true, loadErrorMessage = null) }
                         repository.refreshAll()
                             .onSuccess {
+                                localUi.update { it.copy(isInitialSyncing = false, loadErrorMessage = null) }
                                 repository.maybeAutoDownloadOnWifi()
                             }
                             .onFailure { err ->
-                                val msg = err.message.orEmpty()
+                                val msg = LezonErrorMapper.toFriendlyMessage(
+                                    err,
+                                    "Não foi possível carregar os vídeos agora. Verifique sua internet."
+                                )
+                                localUi.update {
+                                    it.copy(isInitialSyncing = false, loadErrorMessage = msg)
+                                }
                                 if (msg.contains("bloqueada", ignoreCase = true) ||
                                     msg.contains("expirada", ignoreCase = true)
                                 ) {
@@ -95,6 +108,8 @@ class LezonViewModel(application: Application) : AndroidViewModel(application) {
             isR2SignerConfigured = controls.isR2SignerConfigured,
             isAuthLoading = controls.isAuthLoading,
             isRefreshing = controls.isRefreshing,
+            isInitialSyncing = controls.isInitialSyncing,
+            loadErrorMessage = controls.loadErrorMessage,
             currentUserId = controls.currentUserId,
             sessionEmail = controls.sessionEmail,
             users = snapshot.users,
@@ -149,13 +164,19 @@ class LezonViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         viewModelScope.launch {
-            localUi.update { it.copy(isRefreshing = true) }
+            localUi.update { it.copy(isRefreshing = true, loadErrorMessage = null) }
             repository.refreshAll()
                 .onSuccess {
+                    localUi.update { it.copy(loadErrorMessage = null) }
                     repository.maybeAutoDownloadOnWifi()
                 }
                 .onFailure { err ->
-                    showToast(err.message ?: "Não foi possível atualizar os dados.")
+                    val msg = LezonErrorMapper.toFriendlyMessage(
+                        err,
+                        "Não foi possível atualizar os dados agora."
+                    )
+                    localUi.update { it.copy(loadErrorMessage = msg) }
+                    showToast(msg)
                 }
             repository.refreshStorageStats()
             localUi.update { it.copy(isRefreshing = false) }
@@ -270,7 +291,7 @@ class LezonViewModel(application: Application) : AndroidViewModel(application) {
         if (userId.isBlank()) return
         viewModelScope.launch {
             repository.toggleLike(userId, videoId).onFailure { err ->
-                showToast(err.message ?: "Erro ao curtir.")
+                showToast(LezonErrorMapper.toFriendlyMessage(err, "Não foi possível curtir agora."))
             }
         }
     }
@@ -281,10 +302,10 @@ class LezonViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.toggleSave(userId, videoId)
                 .onSuccess { saved ->
-                    showToast(if (saved) "Vídeo salvo no seu perfil 🔖" else "Vídeo removido dos salvos.")
+                    showToast(if (saved) "Vídeo salvo no seu perfil." else "Vídeo removido dos salvos.")
                 }
                 .onFailure { err ->
-                    showToast(err.message ?: "Erro ao salvar.")
+                    showToast(LezonErrorMapper.toFriendlyMessage(err, "Não foi possível salvar agora."))
                 }
         }
     }
@@ -303,12 +324,12 @@ class LezonViewModel(application: Application) : AndroidViewModel(application) {
             repository.toggleFollow(currentId, targetUserId)
                 .onSuccess { nowFollowing ->
                     showToast(
-                        if (nowFollowing) "Agora você segue @$targetUsername ✓"
+                        if (nowFollowing) "Agora você segue @$targetUsername."
                         else "Você deixou de seguir @$targetUsername."
                     )
                 }
                 .onFailure { err ->
-                    showToast(err.message ?: "Não foi possível atualizar seguidores.")
+                    showToast(LezonErrorMapper.toFriendlyMessage(err, "Não foi possível atualizar seguidores."))
                 }
         }
     }
@@ -327,7 +348,7 @@ class LezonViewModel(application: Application) : AndroidViewModel(application) {
         if (text.isBlank() || authorId.isBlank()) return
         viewModelScope.launch {
             repository.addComment(videoId, authorId, text).onFailure { err ->
-                showToast(err.message ?: "Não foi possível enviar o comentário.")
+                showToast(LezonErrorMapper.toFriendlyMessage(err, "Não foi possível enviar o comentário."))
             }
         }
     }
@@ -347,10 +368,10 @@ class LezonViewModel(application: Application) : AndroidViewModel(application) {
             repository.submitReport(videoId, reporterId, reason, details)
                 .onSuccess {
                     localUi.update { it.copy(reportModalVideoId = null) }
-                    showToast("Denúncia enviada. Obrigado por cuidar da LEZON ⚑")
+                    showToast("Denúncia enviada. Obrigado por ajudar a cuidar da LEZON.")
                 }
                 .onFailure { err ->
-                    showToast(err.message ?: "Erro ao enviar denúncia.")
+                    showToast(LezonErrorMapper.toFriendlyMessage(err, "Não foi possível enviar a denúncia."))
                 }
         }
     }
@@ -377,10 +398,10 @@ class LezonViewModel(application: Application) : AndroidViewModel(application) {
             repository.updateProfile(userId, name, username, city, photoUrl, bio, color)
                 .onSuccess {
                     localUi.update { it.copy(isEditProfileOpen = false) }
-                    showToast("Perfil atualizado ✓")
+                    showToast("Perfil atualizado com sucesso.")
                 }
                 .onFailure { err ->
-                    showToast(err.message ?: "Não foi possível atualizar o perfil.")
+                    showToast(LezonErrorMapper.toFriendlyMessage(err, "Não foi possível atualizar o perfil."))
                 }
         }
     }
@@ -404,7 +425,7 @@ class LezonViewModel(application: Application) : AndroidViewModel(application) {
         if (text.isBlank() || fromId.isBlank()) return
         viewModelScope.launch {
             repository.sendMessage(fromId, partnerId, text).onFailure { err ->
-                showToast(err.message ?: "Erro ao enviar mensagem.")
+                showToast(LezonErrorMapper.toFriendlyMessage(err, "Não foi possível enviar a mensagem."))
             }
         }
     }
@@ -556,18 +577,19 @@ class LezonViewModel(application: Application) : AndroidViewModel(application) {
                 visibility = draft.visibility,
                 sizeMB = draft.sizeMB
             ).onSuccess { created ->
+                val defaultVis = repository.offlineState.value.defaultVideoVisibility
                 localUi.update {
                     it.copy(
-                        createDraft = CreateVideoDraft(),
+                        createDraft = CreateVideoDraft(visibility = defaultVis),
                         feedTab = FeedTab.FOR_YOU,
                         jumpToVideoId = created.id
                     )
                 }
-                showToast("Vídeo publicado na LEZON 🚀")
+                showToast("Vídeo publicado na LEZON!")
                 onPublished(created.id)
             }.onFailure { err ->
                 localUi.update { it.copy(createDraft = it.createDraft.copy(isPublishing = false)) }
-                showToast(err.message ?: "Não foi possível publicar o vídeo.")
+                showToast(LezonErrorMapper.toFriendlyMessage(err, "Não foi possível publicar o vídeo agora."))
             }
         }
     }
@@ -582,7 +604,7 @@ class LezonViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 .onFailure { err ->
-                    showToast(err.message ?: "Erro ao atualizar usuário.")
+                    showToast(LezonErrorMapper.toFriendlyMessage(err, "Não foi possível atualizar o usuário."))
                 }
         }
     }
@@ -601,7 +623,7 @@ class LezonViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 .onFailure { err ->
-                    showToast(err.message ?: "Erro ao atualizar verificação.")
+                    showToast(LezonErrorMapper.toFriendlyMessage(err, "Não foi possível atualizar a verificação."))
                 }
         }
     }
@@ -610,7 +632,9 @@ class LezonViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.resolveReportKeepVideo(reportId)
                 .onSuccess { showToast("Denúncia resolvida e vídeo mantido.") }
-                .onFailure { err -> showToast(err.message ?: "Erro ao resolver denúncia.") }
+                .onFailure { err ->
+                    showToast(LezonErrorMapper.toFriendlyMessage(err, "Não foi possível resolver a denúncia."))
+                }
         }
     }
 
@@ -618,7 +642,9 @@ class LezonViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.removeReportedVideo(reportId, videoId)
                 .onSuccess { showToast("Vídeo removido da LEZON.") }
-                .onFailure { err -> showToast(err.message ?: "Erro ao remover vídeo.") }
+                .onFailure { err ->
+                    showToast(LezonErrorMapper.toFriendlyMessage(err, "Não foi possível remover o vídeo."))
+                }
         }
     }
 
@@ -626,7 +652,9 @@ class LezonViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.removeVideo(videoId)
                 .onSuccess { showToast("Vídeo removido da LEZON.") }
-                .onFailure { err -> showToast(err.message ?: "Erro ao remover vídeo.") }
+                .onFailure { err ->
+                    showToast(LezonErrorMapper.toFriendlyMessage(err, "Não foi possível remover o vídeo."))
+                }
         }
     }
 
@@ -666,6 +694,55 @@ class LezonViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setDefaultVideoVisibility(visibility: String) {
+        viewModelScope.launch {
+            repository.setDefaultVideoVisibility(visibility)
+            localUi.update {
+                it.copy(createDraft = it.createDraft.copy(visibility = visibility))
+            }
+            val label = when (visibility) {
+                "followers" -> "Somente seguidores"
+                "private" -> "Somente eu"
+                else -> "Todo mundo"
+            }
+            showToast("Visibilidade padrão definida para: $label.")
+        }
+    }
+
+    fun setNotifyUnreadMessages(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setNotifyUnreadMessages(enabled)
+            showToast(
+                if (enabled) "Avisos de mensagens ativados."
+                else "Avisos de mensagens desativados."
+            )
+        }
+    }
+
+    fun setNotifyAppUpdates(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setNotifyAppUpdates(enabled)
+            showToast(
+                if (enabled) "Avisos de atualização ativados."
+                else "Avisos de atualização desativados."
+            )
+        }
+    }
+
+    fun checkForUpdatesManually() {
+        viewModelScope.launch {
+            val update = updateChecker.checkForUpdate(ignoreDismissal = true)
+            if (update != null) {
+                localUi.update {
+                    it.copy(availableUpdate = update, isUpdateDismissedInSession = false)
+                }
+                showToast("Nova versão ${update.versaoNome} disponível!")
+            } else {
+                showToast("Você já está usando a versão mais recente da LEZON.")
+            }
+        }
+    }
+
     fun downloadOfflineVideosNow() {
         if (uiState.value.offlineStorage.isDownloading) return
         val candidates = uiState.value.visibleFeedVideos(preferOffline = false).ifEmpty {
@@ -680,7 +757,12 @@ class LezonViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 .onFailure { err ->
-                    showToast(err.message ?: "Não foi possível baixar os vídeos offline.")
+                    showToast(
+                        LezonErrorMapper.toFriendlyMessage(
+                            err,
+                            "Não foi possível baixar os vídeos offline agora."
+                        )
+                    )
                 }
         }
     }
@@ -692,7 +774,7 @@ class LezonViewModel(application: Application) : AndroidViewModel(application) {
                     showToast("Vídeos offline apagados do aparelho.")
                 }
                 .onFailure {
-                    showToast("Não foi possível apagar os vídeos offline.")
+                    showToast("Não foi possível apagar os vídeos offline agora.")
                 }
         }
     }
@@ -736,7 +818,12 @@ class LezonViewModel(application: Application) : AndroidViewModel(application) {
                 onApkReady(apkFile)
             }.onFailure { err ->
                 localUi.update { it.copy(apkShareDownload = ApkShareDownloadState()) }
-                showToast(err.message ?: "Não foi possível baixar o APK da LEZON.")
+                showToast(
+                    LezonErrorMapper.toFriendlyMessage(
+                        err,
+                        "Não foi possível baixar o aplicativo agora. Verifique sua internet."
+                    )
+                )
             }
         }
     }
@@ -748,6 +835,8 @@ private data class LocalUiControls(
     val isR2SignerConfigured: Boolean = false,
     val isAuthLoading: Boolean = false,
     val isRefreshing: Boolean = false,
+    val isInitialSyncing: Boolean = false,
+    val loadErrorMessage: String? = null,
     val currentUserId: String = "",
     val sessionEmail: String = "",
     val feedTab: FeedTab = FeedTab.FOR_YOU,

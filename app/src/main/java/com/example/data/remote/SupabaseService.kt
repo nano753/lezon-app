@@ -658,15 +658,23 @@ class SupabaseService(
         }.getOrNull().orEmpty()
         val lower = "$parsedMsg $rawBody".lowercase()
         return when {
-            "invalid login credentials" in lower -> "E-mail ou senha não conferem."
+            "invalid login credentials" in lower -> "E-mail ou senha não conferem. Confira e tente novamente."
             "email not confirmed" in lower -> "Confirme seu e-mail para entrar na LEZON."
-            "user already registered" in lower -> "Já existe uma conta com esse e-mail."
+            "user already registered" in lower -> "Já existe uma conta cadastrada com esse e-mail."
             "perfis_usuario_key" in lower || ("duplicate key" in lower && "usuario" in lower) ->
                 "Esse @usuário já está em uso. Escolha outro."
             "password should be at least" in lower -> "A senha precisa ter pelo menos 6 caracteres."
             "row-level security" in lower || code == 403 -> "Você não tem permissão para essa ação."
-            parsedMsg.isNotBlank() -> parsedMsg
-            else -> "Erro ao conectar ao Supabase (HTTP $code)."
+            code == 429 || "rate limit" in lower ->
+                "Muitas tentativas seguidas. Aguarde um pouquinho e tente novamente."
+            code >= 500 ->
+                "O servidor está instável no momento. Tente novamente em instantes."
+            parsedMsg.isNotBlank() ->
+                com.example.util.LezonErrorMapper.friendlyFromText(
+                    parsedMsg,
+                    "Não foi possível concluir a ação agora. Tente novamente."
+                )
+            else -> "Não foi possível conectar ao servidor agora. Tente novamente em instantes."
         }
     }
 }

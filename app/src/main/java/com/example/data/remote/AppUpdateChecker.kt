@@ -29,7 +29,7 @@ data class AppVersionInfo(
 class AppUpdateChecker(private val context: Context) {
 
     companion object {
-        const val CURRENT_APP_VERSION = 4
+        const val CURRENT_APP_VERSION = 5
         private const val VERSION_ENDPOINT = "https://lezon-r2.lfagundes192168.workers.dev/version"
         private const val THREE_DAYS_MS = 3L * 24L * 60L * 60L * 1000L
     }
@@ -47,7 +47,7 @@ class AppUpdateChecker(private val context: Context) {
         .readTimeout(5, TimeUnit.SECONDS)
         .build()
 
-    suspend fun checkForUpdate(): AppVersionInfo? = withContext(Dispatchers.IO) {
+    suspend fun checkForUpdate(ignoreDismissal: Boolean = false): AppVersionInfo? = withContext(Dispatchers.IO) {
         runCatching {
             val request = Request.Builder()
                 .url(VERSION_ENDPOINT)
@@ -64,7 +64,7 @@ class AppUpdateChecker(private val context: Context) {
             if (info.versao <= CURRENT_APP_VERSION) return@runCatching null
             if (!info.linkDownload.trim().startsWith("https://")) return@runCatching null
 
-            if (!info.obrigatoria) {
+            if (!info.obrigatoria && !ignoreDismissal) {
                 val dismissedAt = context.updatePrefsDataStore.data.first()[Keys.DISMISSED_AT_MS] ?: 0L
                 val elapsed = System.currentTimeMillis() - dismissedAt
                 if (dismissedAt > 0L && elapsed in 0L until THREE_DAYS_MS) {

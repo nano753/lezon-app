@@ -39,13 +39,9 @@ import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.VideoLibrary
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -68,11 +64,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.formatStorageSizePtBr
+import com.example.ui.components.LezonDimens
 import com.example.ui.components.LezonPageHeader
+import com.example.ui.components.LezonPrimaryButton
+import com.example.ui.components.LezonSecondaryButton
+import com.example.ui.components.MessagesLoadingSkeleton
 import com.example.ui.components.formatNumberPtBr
 import com.example.ui.theme.LezonBg
 import com.example.ui.theme.LezonDanger
-import com.example.ui.theme.LezonDarkText
 import com.example.ui.theme.LezonLime
 import com.example.ui.theme.LezonLine
 import com.example.ui.theme.LezonMuted
@@ -148,13 +147,18 @@ fun AdminScreen(
             .background(LezonBg)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 18.dp, vertical = 20.dp)
+            .padding(
+                horizontal = LezonDimens.ScreenHorizontalPadding,
+                vertical = LezonDimens.ScreenVerticalPadding
+            )
     ) {
         LezonPageHeader(
             eyebrow = activeSection.eyebrow,
             title = activeSection.title,
             trailing = {
-                OutlinedButton(
+                LezonSecondaryButton(
+                    text = "Voltar",
+                    leadingIcon = if (activeSection != AdminSection.DASHBOARD) Icons.AutoMirrored.Rounded.ArrowBack else null,
                     onClick = {
                         if (activeSection != AdminSection.DASHBOARD) {
                             activeSection = AdminSection.DASHBOARD
@@ -162,26 +166,16 @@ fun AdminScreen(
                             onBack()
                         }
                     },
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = LezonPanel2,
-                        contentColor = Color.White
-                    ),
-                    border = BorderStroke(1.dp, LezonLine),
-                    shape = RoundedCornerShape(12.dp),
+                    height = 42.dp,
                     modifier = Modifier.testTag("admin_back_button")
-                ) {
-                    if (activeSection != AdminSection.DASHBOARD) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.size(6.dp))
-                    }
-                    Text("Voltar", fontWeight = FontWeight.Bold)
-                }
+                )
             }
         )
+
+        if ((uiState.isInitialSyncing || uiState.isRefreshing) && uiState.users.isEmpty()) {
+            MessagesLoadingSkeleton(modifier = Modifier.weight(1f))
+            return@Column
+        }
 
         AnimatedContent(
             targetState = activeSection,
@@ -664,62 +658,27 @@ private fun AdminApkShareCard(
                 }
             }
 
-            Button(
-                onClick = onSendApkFile,
+            LezonPrimaryButton(
+                text = if (downloadState.isDownloading) "Baixando APK..." else "Enviar o arquivo do aplicativo",
+                leadingIcon = Icons.Rounded.Share,
+                isLoading = downloadState.isDownloading,
                 enabled = !downloadState.isDownloading,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = LezonLime,
-                    contentColor = LezonDarkText,
-                    disabledContainerColor = LezonLime.copy(alpha = 0.45f),
-                    disabledContentColor = LezonDarkText
-                ),
-                shape = RoundedCornerShape(14.dp),
+                onClick = onSendApkFile,
+                height = 48.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
                     .testTag("admin_send_apk_file_button")
-            ) {
-                if (downloadState.isDownloading) {
-                    CircularProgressIndicator(
-                        color = LezonDarkText,
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp
-                    )
-                    Spacer(modifier = Modifier.size(8.dp))
-                    Text("Baixando APK...", fontWeight = FontWeight.Black)
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.Share,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.size(8.dp))
-                    Text("Enviar o arquivo do aplicativo", fontWeight = FontWeight.Black)
-                }
-            }
+            )
 
-            OutlinedButton(
+            LezonSecondaryButton(
+                text = "Copiar link do APK",
+                leadingIcon = Icons.Rounded.ContentCopy,
                 onClick = onCopyApkLink,
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = LezonPanel2,
-                    contentColor = Color.White
-                ),
-                border = BorderStroke(1.dp, LezonLine),
-                shape = RoundedCornerShape(14.dp),
+                height = 48.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
                     .testTag("admin_copy_apk_link_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.ContentCopy,
-                    contentDescription = null,
-                    tint = LezonLime,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.size(8.dp))
-                Text("Copiar link do APK", fontWeight = FontWeight.Bold)
-            }
+            )
 
             TextButton(
                 onClick = onShareLinkText,

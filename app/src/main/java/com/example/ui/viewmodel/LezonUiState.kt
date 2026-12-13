@@ -63,6 +63,8 @@ data class LezonUiState(
     val isR2SignerConfigured: Boolean = false,
     val isAuthLoading: Boolean = false,
     val isRefreshing: Boolean = false,
+    val isInitialSyncing: Boolean = false,
+    val loadErrorMessage: String? = null,
     val currentUserId: String = "",
     val sessionEmail: String = "",
     val users: List<UserEntity> = emptyList(),
@@ -92,7 +94,7 @@ data class LezonUiState(
         get() {
             val info = availableUpdate ?: return null
             if (info.obrigatoria) return info
-            if (isUpdateDismissedInSession) return null
+            if (!offlineStorage.notifyAppUpdates || isUpdateDismissedInSession) return null
             return info
         }
     val currentUser: UserEntity?
@@ -139,6 +141,9 @@ data class LezonUiState(
 
     val totalUnreadMessages: Int
         get() = conversations.sumOf { it.unreadCount }
+
+    val visibleUnreadMessagesCount: Int
+        get() = if (offlineStorage.notifyUnreadMessages) totalUnreadMessages else 0
 
     fun userById(id: String): UserEntity {
         return users.firstOrNull { it.id == id } ?: UserEntity(
