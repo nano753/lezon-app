@@ -218,11 +218,16 @@ class LezonViewModel(application: Application) : AndroidViewModel(application) {
             localUi.update { it.copy(isAuthLoading = true) }
             repository.recoverPassword(email)
                 .onSuccess {
-                    showToast("Enviamos um link de recuperação para seu e-mail.")
+                    showToast("Se esse e-mail estiver cadastrado, você vai receber um e-mail para criar uma nova senha. Verifique também o spam.")
                     onDone()
                 }
                 .onFailure { err ->
-                    showToast(err.message ?: "Não foi possível enviar o e-mail de recuperação.")
+                    val message = err.message.orEmpty()
+                    val safeMessage = when {
+                        "válido" in message || "Configure" in message -> message
+                        else -> "Não foi possível enviar agora. Verifique sua conexão e tente novamente."
+                    }
+                    showToast(safeMessage)
                 }
             localUi.update { it.copy(isAuthLoading = false) }
         }
@@ -575,6 +580,25 @@ class LezonViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 .onFailure { err ->
                     showToast(err.message ?: "Erro ao atualizar usuário.")
+                }
+        }
+    }
+
+    fun toggleVerifyUser(userId: String) {
+        if (uiState.value.currentUser?.role != "admin") {
+            showToast("Somente administradores podem verificar contas.")
+            return
+        }
+        viewModelScope.launch {
+            repository.toggleVerifyUser(userId)
+                .onSuccess { updated ->
+                    showToast(
+                        if (updated.verified) "@${updated.username} agora tem selo verificado!"
+                        else "Verificação removida de @${updated.username}."
+                    )
+                }
+                .onFailure { err ->
+                    showToast(err.message ?: "Erro ao atualizar verificação.")
                 }
         }
     }

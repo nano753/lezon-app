@@ -45,6 +45,7 @@ import com.example.data.local.UserEntity
 import com.example.data.local.VideoEntity
 import com.example.ui.components.LezonPageHeader
 import com.example.ui.components.UserAvatar
+import com.example.ui.components.VerifiedBadge
 import com.example.ui.components.VideoGridTile
 import com.example.ui.components.formatNumberPtBr
 import com.example.ui.theme.LezonBg
@@ -263,20 +264,44 @@ private fun DiscoverUserRow(
         ) {
             UserAvatar(user = user, size = 48.dp, fontSize = 15.sp)
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "${user.name}${if (user.verified) " ✓" else ""}",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "@${user.username} • ${formatNumberPtBr(followersCount)} seguidores",
-                    color = LezonMuted,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        text = user.name,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (user.verified) {
+                        VerifiedBadge(size = 16.dp)
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "@${user.username}",
+                        color = LezonMuted,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (user.verified) {
+                        VerifiedBadge(size = 14.dp)
+                    }
+                    Text(
+                        text = "• ${formatNumberPtBr(followersCount)} seguidores",
+                        color = LezonMuted,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             if (!isSelf) {
                 Button(

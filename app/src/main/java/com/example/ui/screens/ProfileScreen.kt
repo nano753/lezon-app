@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.example.ui.components.LezonEmptyHint
 import com.example.ui.components.UserAvatar
+import com.example.ui.components.VerifiedBadge
 import com.example.ui.components.formatNumberPtBr
 import com.example.ui.theme.LezonBg
 import com.example.ui.theme.LezonDarkText
@@ -127,18 +128,41 @@ fun ProfileScreen(
                     borderWidth = 3.dp
                 )
                 Spacer(modifier = Modifier.height(14.dp))
-                Text(
-                    text = "${user.name}${if (user.verified) " ✓" else ""}",
-                    color = Color.White,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Black
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = user.name,
+                        color = Color.White,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Black
+                    )
+                    if (user.verified) {
+                        VerifiedBadge(size = 20.dp)
+                    }
+                }
                 Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "@${user.username}${if (user.role == "admin") " • administrador" else ""}",
-                    color = LezonMuted,
-                    style = MaterialTheme.typography.bodyMedium
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        text = "@${user.username}",
+                        color = LezonMuted,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    if (user.verified) {
+                        VerifiedBadge(size = 15.dp)
+                    }
+                    if (user.role == "admin") {
+                        Text(
+                            text = "• administrador",
+                            color = LezonMuted,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
                 if (user.city.isNotBlank()) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(

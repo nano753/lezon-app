@@ -434,12 +434,20 @@ fun FeedVideoCard(
                 .padding(start = 16.dp, end = 92.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-            Text(
-                text = "@${author.username}${if (author.verified) " ✓" else ""}",
-                color = Color.White,
-                fontWeight = FontWeight.Black,
-                fontSize = 16.sp
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "@${author.username}",
+                    color = Color.White,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 16.sp
+                )
+                if (author.verified) {
+                    VerifiedBadge(size = 17.dp)
+                }
+            }
             Text(
                 text = video.caption,
                 color = Color.White,

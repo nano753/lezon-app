@@ -79,6 +79,7 @@ fun AuthModalScreen(
     var regPassword by rememberSaveable { mutableStateOf("") }
 
     var recoverEmail by rememberSaveable { mutableStateOf("") }
+    var recoverSubmitted by rememberSaveable { mutableStateOf(false) }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = LezonLime,
@@ -235,6 +236,7 @@ fun AuthModalScreen(
                         TextButton(
                             onClick = {
                                 recoverEmail = loginEmail
+                                recoverSubmitted = false
                                 showRecoverDialog = true
                             },
                             enabled = !isAuthLoading,
@@ -381,59 +383,87 @@ fun AuthModalScreen(
                         style = MaterialTheme.typography.headlineSmall,
                         color = Color.White
                     )
-                    Text(
-                        text = "Digite seu e-mail cadastrado. Vamos enviar um link para redefinir sua senha.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = LezonMuted
-                    )
-                    OutlinedTextField(
-                        value = recoverEmail,
-                        onValueChange = { recoverEmail = it },
-                        label = { Text("E-mail") },
-                        placeholder = { Text("voce@email.com", color = LezonMuted) },
-                        singleLine = true,
-                        enabled = !isAuthLoading,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                        colors = fieldColors,
-                        shape = RoundedCornerShape(13.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("recover_email_input")
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = { showRecoverDialog = false },
-                            enabled = !isAuthLoading,
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = LezonPanel2,
-                                contentColor = Color.White
-                            ),
-                            border = BorderStroke(1.dp, LezonLine),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Cancelar", fontWeight = FontWeight.Bold)
-                        }
+                    if (recoverSubmitted) {
+                        LezonNoticeBanner(
+                            text = "Se esse e-mail estiver cadastrado, você vai receber um e-mail para criar uma nova senha. Verifique também o spam.",
+                            modifier = Modifier.testTag("recover_confirmation_banner")
+                        )
                         Button(
-                            onClick = {
-                                onRecoverPassword(recoverEmail) {
-                                    showRecoverDialog = false
-                                }
-                            },
-                            enabled = !isAuthLoading,
+                            onClick = { showRecoverDialog = false },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = LezonLime,
                                 contentColor = LezonDarkText
                             ),
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
-                                .weight(1f)
-                                .testTag("recover_submit_button")
+                                .fillMaxWidth()
+                                .testTag("recover_done_button")
                         ) {
-                            Text("Enviar link", fontWeight = FontWeight.Black)
+                            Text("Entendi", fontWeight = FontWeight.Black)
+                        }
+                    } else {
+                        Text(
+                            text = "Digite o e-mail cadastrado para receber o código ou link de recuperação.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = LezonMuted
+                        )
+                        OutlinedTextField(
+                            value = recoverEmail,
+                            onValueChange = { recoverEmail = it },
+                            label = { Text("E-mail") },
+                            placeholder = { Text("voce@email.com", color = LezonMuted) },
+                            singleLine = true,
+                            enabled = !isAuthLoading,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(13.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("recover_email_input")
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { showRecoverDialog = false },
+                                enabled = !isAuthLoading,
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = LezonPanel2,
+                                    contentColor = Color.White
+                                ),
+                                border = BorderStroke(1.dp, LezonLine),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Cancelar", fontWeight = FontWeight.Bold)
+                            }
+                            Button(
+                                onClick = {
+                                    onRecoverPassword(recoverEmail) {
+                                        recoverSubmitted = true
+                                    }
+                                },
+                                enabled = !isAuthLoading,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = LezonLime,
+                                    contentColor = LezonDarkText
+                                ),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("recover_submit_button")
+                            ) {
+                                if (isAuthLoading) {
+                                    CircularProgressIndicator(
+                                        color = LezonDarkText,
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Text("Enviar código", fontWeight = FontWeight.Black)
+                                }
+                            }
                         }
                     }
                 }

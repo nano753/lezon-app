@@ -342,6 +342,7 @@ fun LezonApp(
                                 onResolveReportKeepVideo = viewModel::resolveReportKeepVideo,
                                 onRemoveReportedVideo = viewModel::removeReportedVideo,
                                 onToggleBlockUser = viewModel::toggleBlockUser,
+                                onToggleVerifyUser = viewModel::toggleVerifyUser,
                                 onRemoveVideo = viewModel::removeVideo
                             )
                         }

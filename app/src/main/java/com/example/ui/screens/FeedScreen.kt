@@ -70,6 +70,7 @@ import com.example.data.local.VideoEntity
 import com.example.ui.components.FeedVideoCard
 import com.example.ui.components.LezonEmptyHint
 import com.example.ui.components.UserAvatar
+import com.example.ui.components.VerifiedBadge
 import com.example.ui.components.formatIsoDatePtBr
 import com.example.ui.theme.LezonBg
 import com.example.ui.theme.LezonDanger
@@ -604,12 +605,20 @@ private fun CommentItemRow(
     ) {
         UserAvatar(user = author, size = 40.dp, fontSize = 13.sp)
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "@${author.username}",
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                style = MaterialTheme.typography.titleSmall
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text(
+                    text = "@${author.username}",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleSmall
+                )
+                if (author.verified) {
+                    VerifiedBadge(size = 15.dp)
+                }
+            }
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = comment.text,

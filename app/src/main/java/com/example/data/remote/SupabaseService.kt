@@ -173,7 +173,14 @@ class SupabaseService(
     suspend fun recoverPassword(email: String) {
         requireConfigured()
         val payload = json.encodeToString(AuthRecoverRequest(email = email.trim().lowercase()))
-        executeAuthPost("/auth/v1/recover", payload)
+        try {
+            executeAuthPost("/auth/v1/recover", payload)
+        } catch (e: SupabaseApiException) {
+            // Não revela se o e-mail existe ou não em erros de consulta (400/404/422)
+            if (e.statusCode !in setOf(400, 404, 422)) {
+                throw e
+            }
+        }
     }
 
     suspend fun signOut() {
@@ -347,6 +354,20 @@ class SupabaseService(
         accessToken: String
     ): PerfilDto {
         val payload = json.encodeToString(buildJsonObject { put("bloqueado", blocked) })
+        val updated = restPatch<List<PerfilDto>>(
+            path = "/rest/v1/perfis?id=eq.${encodeParam(userId)}",
+            bodyJson = payload,
+            accessToken = accessToken
+        )
+        return updated.firstOrNull() ?: throw SupabaseApiException(404, "Perfil não encontrado.")
+    }
+
+    suspend fun setPerfilVerificado(
+        userId: String,
+        verified: Boolean,
+        accessToken: String
+    ): PerfilDto {
+        val payload = json.encodeToString(buildJsonObject { put("verificado", verified) })
         val updated = restPatch<List<PerfilDto>>(
             path = "/rest/v1/perfis?id=eq.${encodeParam(userId)}",
             bodyJson = payload,

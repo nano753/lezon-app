@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -61,6 +62,7 @@ import com.example.ui.theme.LezonNoticeBorder
 import com.example.ui.theme.LezonNoticeText
 import com.example.ui.theme.LezonPanel2
 import com.example.ui.theme.LezonPurple
+import com.example.ui.theme.LezonVerifiedBlue
 import com.example.ui.theme.avatarBackgroundColor
 import com.example.ui.theme.avatarContentColor
 import java.text.NumberFormat
@@ -173,6 +175,32 @@ fun UserAvatar(
                 modifier = Modifier.fillMaxSize()
             )
         }
+    }
+}
+
+@Composable
+fun VerifiedBadge(
+    modifier: Modifier = Modifier,
+    size: Dp = 16.dp
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .testTag("verified_badge"),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(size * 0.52f)
+                .clip(CircleShape)
+                .background(Color.White)
+        )
+        Icon(
+            imageVector = Icons.Rounded.Verified,
+            contentDescription = "Conta verificada",
+            tint = LezonVerifiedBlue,
+            modifier = Modifier.fillMaxSize()
+        )
     }
 }
 

@@ -1,9 +1,16 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -11,36 +18,44 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.CloudQueue
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.example.data.local.ReportEntity
-import com.example.data.local.UserEntity
-import com.example.data.local.VideoEntity
-import com.example.ui.components.LezonNoticeBanner
 import com.example.ui.components.LezonPageHeader
-import com.example.ui.components.UserAvatar
-import com.example.ui.components.formatIsoDatePtBr
 import com.example.ui.components.formatNumberPtBr
 import com.example.ui.theme.LezonBg
 import com.example.ui.theme.LezonDanger
@@ -49,10 +64,30 @@ import com.example.ui.theme.LezonLine
 import com.example.ui.theme.LezonMuted
 import com.example.ui.theme.LezonPanel
 import com.example.ui.theme.LezonPanel2
-import com.example.ui.theme.LezonReportBg
-import com.example.ui.theme.LezonReportBorder
+import com.example.ui.theme.LezonPink
+import com.example.ui.theme.LezonPurple
+import com.example.ui.theme.LezonVerifiedBlue
 import com.example.ui.viewmodel.LezonUiState
 import java.util.Locale
+
+enum class AdminSection(val title: String, val eyebrow: String) {
+    DASHBOARD("Painel da LEZON", "ADMINISTRADOR"),
+    VERIFY("Verificar contas", "SELO DE VERIFICAÇÃO"),
+    BANS("Banimentos", "MODERAÇÃO DE CONTAS"),
+    REPORTS("Denúncias", "FILA DE MODERAÇÃO"),
+    VIDEOS("Vídeos", "CONTEÚDOS PUBLICADOS"),
+    USERS("Usuários", "LISTA COMPLETA"),
+    STORAGE("Armazenamento", "CLOUDFLARE R2")
+}
+
+private data class AdminMenuTileData(
+    val section: AdminSection,
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector,
+    val accentColor: Color,
+    val testTag: String
+)
 
 @Composable
 fun AdminScreen(
@@ -61,184 +96,292 @@ fun AdminScreen(
     onResolveReportKeepVideo: (String) -> Unit,
     onRemoveReportedVideo: (reportId: String, videoId: String) -> Unit,
     onToggleBlockUser: (String) -> Unit,
+    onToggleVerifyUser: (String) -> Unit,
     onRemoveVideo: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    BackHandler { onBack() }
+    var activeSection by rememberSaveable { mutableStateOf(AdminSection.DASHBOARD) }
+
+    BackHandler {
+        if (activeSection != AdminSection.DASHBOARD) {
+            activeSection = AdminSection.DASHBOARD
+        } else {
+            onBack()
+        }
+    }
 
     val currentUser = uiState.currentUser
     val activeVideos = remember(uiState.videos) { uiState.videos.filter { !it.removed } }
     val totalLikes = remember(activeVideos) { activeVideos.sumOf { it.likes } }
     val pendingReports = remember(uiState.reports) { uiState.reports.filter { it.status == "pendente" } }
-    val storageGB = remember(activeVideos) { activeVideos.sumOf { it.sizeMB } / 1024.0 }
+    val verifiedCount = remember(uiState.users) { uiState.users.count { it.verified } }
+    val blockedCount = remember(uiState.users) { uiState.users.count { it.blocked } }
+    val totalMB = remember(activeVideos) { activeVideos.sumOf { it.sizeMB } }
+    val storageGB = remember(totalMB) { totalMB / 1024.0 }
     val billableGB = (storageGB - 10.0).coerceAtLeast(0.0)
     val estimatedCost = billableGB * 0.015
 
-    LazyColumn(
+    Column(
         modifier = modifier
             .fillMaxSize()
             .background(LezonBg)
-            .statusBarsPadding(),
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 18.dp, vertical = 20.dp)
     ) {
-        item {
-            LezonPageHeader(
-                eyebrow = "ADMINISTRADOR",
-                title = "Painel da LEZON",
-                trailing = {
-                    OutlinedButton(
-                        onClick = onBack,
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = LezonPanel2,
-                            contentColor = Color.White
-                        ),
-                        border = BorderStroke(1.dp, LezonLine),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.testTag("admin_back_button")
+        LezonPageHeader(
+            eyebrow = activeSection.eyebrow,
+            title = activeSection.title,
+            trailing = {
+                OutlinedButton(
+                    onClick = {
+                        if (activeSection != AdminSection.DASHBOARD) {
+                            activeSection = AdminSection.DASHBOARD
+                        } else {
+                            onBack()
+                        }
+                    },
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = LezonPanel2,
+                        contentColor = Color.White
+                    ),
+                    border = BorderStroke(1.dp, LezonLine),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.testTag("admin_back_button")
+                ) {
+                    if (activeSection != AdminSection.DASHBOARD) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.size(6.dp))
+                    }
+                    Text("Voltar", fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+
+        AnimatedContent(
+            targetState = activeSection,
+            transitionSpec = {
+                fadeIn(animationSpec = spring()) togetherWith fadeOut(animationSpec = spring())
+            },
+            label = "admin_section_transition",
+            modifier = Modifier.weight(1f)
+        ) { section ->
+            when (section) {
+                AdminSection.DASHBOARD -> {
+                    val menuItems = remember(
+                        verifiedCount,
+                        blockedCount,
+                        pendingReports.size,
+                        activeVideos.size,
+                        uiState.users.size,
+                        storageGB
                     ) {
-                        Text("Voltar", fontWeight = FontWeight.Bold)
+                        listOf(
+                            AdminMenuTileData(
+                                section = AdminSection.VERIFY,
+                                title = "Verificar contas",
+                                subtitle = "$verifiedCount verificada(s)",
+                                icon = Icons.Rounded.Verified,
+                                accentColor = LezonVerifiedBlue,
+                                testTag = "admin_menu_verify"
+                            ),
+                            AdminMenuTileData(
+                                section = AdminSection.BANS,
+                                title = "Banimentos",
+                                subtitle = "$blockedCount bloqueada(s)",
+                                icon = Icons.Rounded.Block,
+                                accentColor = LezonDanger,
+                                testTag = "admin_menu_bans"
+                            ),
+                            AdminMenuTileData(
+                                section = AdminSection.REPORTS,
+                                title = "Denúncias",
+                                subtitle = "${pendingReports.size} pendente(s)",
+                                icon = Icons.Rounded.Flag,
+                                accentColor = LezonPink,
+                                testTag = "admin_menu_reports"
+                            ),
+                            AdminMenuTileData(
+                                section = AdminSection.VIDEOS,
+                                title = "Vídeos",
+                                subtitle = "${activeVideos.size} ativo(s)",
+                                icon = Icons.Rounded.VideoLibrary,
+                                accentColor = LezonPurple,
+                                testTag = "admin_menu_videos"
+                            ),
+                            AdminMenuTileData(
+                                section = AdminSection.USERS,
+                                title = "Usuários",
+                                subtitle = "${uiState.users.size} conta(s)",
+                                icon = Icons.Rounded.Group,
+                                accentColor = LezonLime,
+                                testTag = "admin_menu_users"
+                            ),
+                            AdminMenuTileData(
+                                section = AdminSection.STORAGE,
+                                title = "Armazenamento",
+                                subtitle = String.format(Locale.US, "%.2f GB usados", storageGB),
+                                icon = Icons.Rounded.CloudQueue,
+                                accentColor = LezonLime,
+                                testTag = "admin_menu_storage"
+                            )
+                        )
+                    }
+
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        item {
+                            Text(
+                                text = "Resumo geral",
+                                color = Color.White,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Black
+                            )
+                        }
+
+                        // Top KPI cards
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    AdminStatCard(
+                                        label = "Usuários",
+                                        value = formatNumberPtBr(uiState.users.size),
+                                        highlightLime = true,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    AdminStatCard(
+                                        label = "Vídeos",
+                                        value = formatNumberPtBr(activeVideos.size),
+                                        highlightLime = false,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    AdminStatCard(
+                                        label = "Curtidas",
+                                        value = formatNumberPtBr(totalLikes),
+                                        highlightLime = false,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    AdminStatCard(
+                                        label = "Comentários",
+                                        value = formatNumberPtBr(uiState.comments.size),
+                                        highlightLime = false,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    AdminStatCard(
+                                        label = "Denúncias pendentes",
+                                        value = formatNumberPtBr(pendingReports.size),
+                                        highlightLime = false,
+                                        highlightDanger = pendingReports.isNotEmpty(),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    AdminStatCard(
+                                        label = "Armazenamento",
+                                        value = String.format(Locale.US, "%.2f GB", storageGB),
+                                        highlightLime = true,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+
+                        item {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Funções do painel",
+                                color = Color.White,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Black
+                            )
+                        }
+
+                        // Grid menu of 6 admin functions
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                menuItems.chunked(2).forEach { pair ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        pair.forEach { item ->
+                                            AdminMenuTile(
+                                                data = item,
+                                                onClick = { activeSection = item.section },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        if (pair.size == 1) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-            )
-        }
 
-        // Stats 2-column grid
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(11.dp)
-                ) {
-                    AdminStatCard(
-                        label = "Usuários",
-                        value = formatNumberPtBr(uiState.users.size),
-                        highlightLime = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    AdminStatCard(
-                        label = "Vídeos ativos",
-                        value = formatNumberPtBr(activeVideos.size),
-                        highlightLime = false,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(11.dp)
-                ) {
-                    AdminStatCard(
-                        label = "Curtidas",
-                        value = formatNumberPtBr(totalLikes),
-                        highlightLime = false,
-                        modifier = Modifier.weight(1f)
-                    )
-                    AdminStatCard(
-                        label = "Comentários",
-                        value = formatNumberPtBr(uiState.comments.size),
-                        highlightLime = false,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(11.dp)
-                ) {
-                    AdminStatCard(
-                        label = "Denúncias pendentes",
-                        value = formatNumberPtBr(pendingReports.size),
-                        highlightLime = false,
-                        modifier = Modifier.weight(1f)
-                    )
-                    AdminStatCard(
-                        label = "Armazenamento",
-                        value = String.format(Locale.US, "%.2f GB", storageGB),
-                        highlightLime = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-
-        item {
-            val costStr = String.format(Locale.US, "%.2f", estimatedCost)
-            LezonNoticeBanner(
-                text = "💾 Estimativa Cloudflare R2: os primeiros 10 GB/mês são gratuitos. Acima disso, cerca de US$ 0,015 por GB/mês. Custo estimado atual: US$ $costStr/mês. Confira o preço vigente antes de contratar."
-            )
-        }
-
-        item {
-            Text(
-                text = "Fila de denúncias",
-                color = Color.White,
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(top = 8.dp)
-            )
-        }
-
-        if (pendingReports.isEmpty()) {
-            item {
-                Text(
-                    text = "Nenhuma denúncia pendente. A cidade está se comportando 😄",
-                    color = LezonMuted,
-                    style = MaterialTheme.typography.bodyMedium
+                AdminSection.VERIFY -> AdminVerifyAccountsSection(
+                    uiState = uiState,
+                    onToggleVerifyUser = onToggleVerifyUser,
+                    modifier = Modifier.fillMaxSize()
                 )
-            }
-        } else {
-            items(pendingReports, key = { it.id }) { report ->
-                val video = uiState.videos.firstOrNull { it.id == report.videoId }
-                val reporter = uiState.userById(report.reporterId)
-                AdminReportCard(
-                    report = report,
-                    videoCaption = video?.caption ?: "vídeo removido",
-                    reporterUsername = reporter.username,
-                    onKeepVideo = { onResolveReportKeepVideo(report.id) },
-                    onRemoveVideo = { onRemoveReportedVideo(report.id, report.videoId) }
+
+                AdminSection.BANS -> AdminBansSection(
+                    uiState = uiState,
+                    currentUserId = currentUser?.id,
+                    onToggleBlockUser = onToggleBlockUser,
+                    modifier = Modifier.fillMaxSize()
                 )
-            }
-        }
 
-        item {
-            Text(
-                text = "Usuários recentes",
-                color = Color.White,
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(top = 12.dp)
-            )
-        }
-
-        items(uiState.users, key = { it.id }) { item ->
-            AdminUserRow(
-                user = item,
-                followerCount = uiState.followerCount(item.id),
-                isSelf = item.id == currentUser?.id,
-                onToggleBlock = { onToggleBlockUser(item.id) }
-            )
-        }
-
-        item {
-            Text(
-                text = "Vídeos recentes",
-                color = Color.White,
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(top = 12.dp)
-            )
-        }
-
-        if (activeVideos.isEmpty()) {
-            item {
-                Text(
-                    text = "Nenhum vídeo ativo.",
-                    color = LezonMuted,
-                    style = MaterialTheme.typography.bodyMedium
+                AdminSection.REPORTS -> AdminReportsSection(
+                    uiState = uiState,
+                    pendingReports = pendingReports,
+                    onResolveReportKeepVideo = onResolveReportKeepVideo,
+                    onRemoveReportedVideo = onRemoveReportedVideo,
+                    modifier = Modifier.fillMaxSize()
                 )
-            }
-        } else {
-            items(activeVideos.take(20), key = { it.id }) { video ->
-                AdminVideoRow(
-                    video = video,
-                    authorUsername = uiState.userById(video.authorId).username,
-                    onRemove = { onRemoveVideo(video.id) }
+
+                AdminSection.VIDEOS -> AdminVideosSection(
+                    uiState = uiState,
+                    activeVideos = activeVideos,
+                    onRemoveVideo = onRemoveVideo,
+                    modifier = Modifier.fillMaxSize()
+                )
+
+                AdminSection.USERS -> AdminUsersSection(
+                    uiState = uiState,
+                    currentUserId = currentUser?.id,
+                    onToggleVerifyUser = onToggleVerifyUser,
+                    onToggleBlockUser = onToggleBlockUser,
+                    modifier = Modifier.fillMaxSize()
+                )
+
+                AdminSection.STORAGE -> AdminStorageSection(
+                    activeVideoCount = activeVideos.size,
+                    totalMB = totalMB,
+                    storageGB = storageGB,
+                    billableGB = billableGB,
+                    estimatedCost = estimatedCost,
+                    modifier = Modifier.fillMaxSize()
                 )
             }
         }
@@ -250,29 +393,39 @@ private fun AdminStatCard(
     label: String,
     value: String,
     highlightLime: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    highlightDanger: Boolean = false
 ) {
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.dp, LezonLine),
+        border = BorderStroke(
+            1.dp,
+            if (highlightDanger) LezonDanger.copy(alpha = 0.55f) else LezonLine
+        ),
         color = Color.Transparent
     ) {
         Column(
             modifier = Modifier
                 .background(Brush.linearGradient(listOf(LezonPanel2, LezonPanel)))
-                .padding(16.dp)
+                .padding(14.dp)
         ) {
             Text(
                 text = label,
                 color = LezonMuted,
-                style = MaterialTheme.typography.labelMedium
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = value,
-                color = if (highlightLime) LezonLime else Color.White,
-                style = MaterialTheme.typography.headlineMedium,
+                color = when {
+                    highlightDanger -> LezonDanger
+                    highlightLime -> LezonLime
+                    else -> Color.White
+                },
+                style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Black
             )
         }
@@ -280,177 +433,65 @@ private fun AdminStatCard(
 }
 
 @Composable
-private fun AdminReportCard(
-    report: ReportEntity,
-    videoCaption: String,
-    reporterUsername: String,
-    onKeepVideo: () -> Unit,
-    onRemoveVideo: () -> Unit
+private fun AdminMenuTile(
+    data: AdminMenuTileData,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = LezonReportBg,
-        border = BorderStroke(1.dp, LezonReportBorder),
-        modifier = Modifier.fillMaxWidth()
+        shape = RoundedCornerShape(18.dp),
+        color = LezonPanel,
+        border = BorderStroke(1.dp, LezonLine),
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .testTag(data.testTag)
     ) {
         Column(
-            modifier = Modifier.padding(15.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = report.reason,
-                color = Color.White,
-                fontWeight = FontWeight.Black,
-                style = MaterialTheme.typography.titleMedium
-            )
-            Text(
-                text = buildString {
-                    append("Vídeo: $videoCaption\n")
-                    append("Denunciado por @$reporterUsername em ${formatIsoDatePtBr(report.createdAt)}")
-                    if (report.details.isNotBlank()) {
-                        append("\nDetalhes: ${report.details}")
-                    }
-                },
-                color = LezonMuted,
-                style = MaterialTheme.typography.bodySmall
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedButton(
-                    onClick = onKeepVideo,
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = LezonPanel2,
-                        contentColor = Color.White
-                    ),
-                    border = BorderStroke(1.dp, LezonLine),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Manter vídeo", fontWeight = FontWeight.Bold)
-                }
-                Button(
-                    onClick = onRemoveVideo,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = LezonDanger,
-                        contentColor = Color.White
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Remover vídeo", fontWeight = FontWeight.Black)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AdminUserRow(
-    user: UserEntity,
-    followerCount: Int,
-    isSelf: Boolean,
-    onToggleBlock: () -> Unit
-) {
-    Column {
-        Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(11.dp)
-        ) {
-            UserAvatar(user = user, size = 44.dp, fontSize = 14.sp)
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "${user.name}${if (user.role == "admin") " • admin" else ""}",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "@${user.username} • ${formatNumberPtBr(followerCount)} seguidores${if (user.blocked) " • BLOQUEADO" else ""}",
-                    color = if (user.blocked) LezonDanger else LezonMuted,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (!isSelf) {
-                OutlinedButton(
-                    onClick = onToggleBlock,
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = LezonPanel2,
-                        contentColor = if (user.blocked) Color.White else Color(0xFFFFB3BA)
-                    ),
-                    border = BorderStroke(
-                        1.dp,
-                        if (user.blocked) LezonLine else LezonDanger.copy(alpha = 0.45f)
-                    ),
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        text = if (user.blocked) "Desbloquear" else "Bloquear",
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.labelMedium
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            data.accentColor.copy(alpha = 0.12f),
+                            LezonPanel
+                        )
                     )
-                }
-            }
-        }
-        HorizontalDivider(color = LezonLine)
-    }
-}
-
-@Composable
-private fun AdminVideoRow(
-    video: VideoEntity,
-    authorUsername: String,
-    onRemove: () -> Unit
-) {
-    Column {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(11.dp)
+                )
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(data.accentColor.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = data.icon,
+                    contentDescription = data.title,
+                    tint = data.accentColor,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = video.caption,
+                    text = data.title,
                     color = Color.White,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.Black,
+                    style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "@$authorUsername • ♥ ${formatNumberPtBr(video.likes)} • ${video.sizeMB} MB • ${video.visibility}",
+                    text = data.subtitle,
                     color = LezonMuted,
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            OutlinedButton(
-                onClick = onRemove,
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = LezonPanel2,
-                    contentColor = Color(0xFFFFB3BA)
-                ),
-                border = BorderStroke(1.dp, LezonDanger.copy(alpha = 0.45f)),
-                shape = RoundedCornerShape(10.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-            ) {
-                Text(
-                    text = "Remover",
-                    fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.labelMedium
-                )
-            }
         }
-        HorizontalDivider(color = LezonLine)
     }
 }

@@ -60,6 +60,7 @@ import com.example.data.local.UserEntity
 import com.example.ui.components.LezonEmptyHint
 import com.example.ui.components.LezonPageHeader
 import com.example.ui.components.UserAvatar
+import com.example.ui.components.VerifiedBadge
 import com.example.ui.theme.LezonBg
 import com.example.ui.theme.LezonDarkText
 import com.example.ui.theme.LezonLime
@@ -204,16 +205,44 @@ fun MessagesScreen(
                                 ) {
                                     UserAvatar(user = person, size = 44.dp, fontSize = 14.sp)
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = person.name,
-                                            color = Color.White,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Text(
-                                            text = "@${person.username} • ${person.city}",
-                                            color = LezonMuted,
-                                            style = MaterialTheme.typography.bodySmall
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Text(
+                                                text = person.name,
+                                                color = Color.White,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            if (person.verified) {
+                                                VerifiedBadge(size = 15.dp)
+                                            }
+                                        }
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                text = "@${person.username}",
+                                                color = LezonMuted,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (person.verified) {
+                                                VerifiedBadge(size = 13.dp)
+                                            }
+                                            Text(
+                                                text = "• ${person.city}",
+                                                color = LezonMuted,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
                                 }
                                 HorizontalDivider(color = LezonLine)
@@ -243,13 +272,22 @@ private fun ConversationRow(
         ) {
             UserAvatar(user = summary.partner, size = 52.dp, fontSize = 16.sp)
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = summary.partner.name,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        text = summary.partner.name,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (summary.partner.verified) {
+                        VerifiedBadge(size = 15.dp)
+                    }
+                }
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = summary.lastMessageText,
@@ -328,18 +366,39 @@ private fun ChatDetailView(
             }
             UserAvatar(user = partner, size = 42.dp, fontSize = 14.sp)
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = partner.name,
-                    color = Color.White,
-                    fontWeight = FontWeight.Black,
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Text(
-                    text = "@${partner.username}",
-                    color = LezonLime,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        text = partner.name,
+                        color = Color.White,
+                        fontWeight = FontWeight.Black,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (partner.verified) {
+                        VerifiedBadge(size = 16.dp)
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "@${partner.username}",
+                        color = LezonLime,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (partner.verified) {
+                        VerifiedBadge(size = 14.dp)
+                    }
+                }
             }
             IconButton(
                 onClick = onRefresh,

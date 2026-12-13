@@ -319,7 +319,12 @@ class LezonRepository(
 
     suspend fun recoverPassword(email: String): Result<Unit> = runCatching {
         val clean = email.trim().lowercase()
-        require(clean.contains("@")) { "Informe um e-mail válido." }
+        require(
+            clean.isNotBlank() &&
+                android.util.Patterns.EMAIL_ADDRESS.matcher(clean).matches()
+        ) {
+            "Informe um e-mail válido."
+        }
         supabase.recoverPassword(clean)
     }
 
@@ -610,6 +615,15 @@ class LezonRepository(
         val updated = supabase.setPerfilBloqueado(userId, !current.blocked, token)
         refreshAll().getOrThrow()
         current.copy(blocked = updated.bloqueado)
+    }
+
+    suspend fun toggleVerifyUser(userId: String): Result<UserEntity> = runCatching {
+        val token = supabase.getValidAccessToken() ?: error("Sessão expirada.")
+        val current = _snapshot.value.users.firstOrNull { it.id == userId }
+            ?: error("Usuário não encontrado.")
+        val updated = supabase.setPerfilVerificado(userId, !current.verified, token)
+        refreshAll().getOrThrow()
+        current.copy(verified = updated.verificado)
     }
 
     suspend fun resolveReportKeepVideo(reportId: String): Result<Unit> = runCatching {
