@@ -371,7 +371,7 @@ private fun CameraStage(
                             .setQualitySelector(
                                 QualitySelector.fromOrderedList(
                                     listOf(Quality.HD, Quality.SD, Quality.LOWEST),
-                                    QualitySelector.FallbackStrategy.lowerQualityOrHigherThan(Quality.SD)
+                                    androidx.camera.video.QualitySelector.FallbackStrategy.lowerQualityOrHigherThan(Quality.SD)
                                 )
                             )
                             .build()
@@ -713,12 +713,14 @@ private fun CameraStage(
                                 .clip(
                                     if (isRecording) RoundedCornerShape(8.dp) else CircleShape
                                 )
-                                .background(
+                                .then(
                                     if (isRecording) {
-                                        Color(0xFFFF3B30)
+                                        Modifier.background(Color(0xFFFF3B30))
                                     } else {
-                                        Brush.horizontalGradient(
-                                            listOf(LezonLime, LezonPurple)
+                                        Modifier.background(
+                                            Brush.horizontalGradient(
+                                                listOf(LezonLime, LezonPurple)
+                                            )
                                         )
                                     }
                                 )
