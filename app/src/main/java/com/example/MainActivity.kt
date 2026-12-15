@@ -9,10 +9,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -38,17 +41,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.MailOutline
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material.icons.outlined.SmartDisplay
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Mail
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -67,6 +73,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
@@ -90,6 +97,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.ui.components.LezonLogoMark
+import com.example.ui.components.LezonPublishUploadOverlay
 import com.example.ui.components.LezonSplashScreen
 import com.example.ui.components.LezonToastOverlay
 import com.example.ui.screens.AdminScreen
@@ -97,9 +105,12 @@ import com.example.ui.screens.AuthModalScreen
 import com.example.ui.screens.CreateVideoScreen
 import com.example.ui.screens.DiscoverScreen
 import com.example.ui.screens.FeedScreen
+import com.example.ui.screens.HomeFeedScreen
+import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.MessagesScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.UserProfileScreen
 import com.example.ui.theme.LezonBg
 import com.example.ui.theme.LezonDarkText
 import com.example.ui.theme.LezonLime
@@ -110,10 +121,17 @@ import com.example.ui.theme.LezonPink
 import com.example.ui.theme.LezonPurple
 import com.example.ui.theme.LezonTheme
 import com.example.ui.viewmodel.LezonViewModel
+import com.example.util.LezonShareHelper
 import kotlinx.serialization.Serializable
 
 @Serializable
+object HomeRoute
+
+@Serializable
 object FeedRoute
+
+@Serializable
+object NotificationsRoute
 
 @Serializable
 object DiscoverRoute
@@ -126,6 +144,9 @@ object MessagesRoute
 
 @Serializable
 object ProfileRoute
+
+@Serializable
+object UserProfileRoute
 
 @Serializable
 object AdminRoute
@@ -164,14 +185,22 @@ fun LezonApp(
     }
     val useRail = widthSizeClass != WindowWidthSizeClass.Compact
 
-    var minSplashElapsed by remember { mutableStateOf(false) }
+    // Abertura rápida: splash por no mínimo ~450ms (para não piscar) e no
+    // máximo ~1,2s. Se isReady demorar além do teto, sai da splash mesmo
+    // assim — para entrar ou para o feed, conforme a autenticação já
+    // conhecida — em vez de travar esperando a rede.
+    var minSplashElapsed by rememberSaveable { mutableStateOf(false) }
+    var splashTimedOut by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        delay(850)
+        delay(450)
         minSplashElapsed = true
+        delay(750)
+        splashTimedOut = true
     }
 
     val rootStage = when {
-        !uiState.isReady || !minSplashElapsed -> 0
+        !minSplashElapsed -> 0
+        !uiState.isReady && !splashTimedOut -> 0
         !uiState.isAuthenticated -> 1
         else -> 2
     }
@@ -200,6 +229,7 @@ fun LezonApp(
                         isAuthLoading = uiState.isAuthLoading,
                         onLogin = viewModel::login,
                         onRegister = viewModel::register,
+                        onCheckUsername = viewModel::checkUsername,
                         onRecoverPassword = viewModel::recoverPassword
                     )
                 }
@@ -234,6 +264,8 @@ fun LezonApp(
                 }
             }
 
+            var viewedUserId by rememberSaveable { mutableStateOf("") }
+            val isHomeRoute = currentDestination?.hasRoute<HomeRoute>() == true
             val isFeedRoute = currentDestination?.hasRoute<FeedRoute>() == true
             val isDiscoverRoute = currentDestination?.hasRoute<DiscoverRoute>() == true
             val isCreateRoute = currentDestination?.hasRoute<CreateRoute>() == true
@@ -243,16 +275,16 @@ fun LezonApp(
             Row(modifier = Modifier.fillMaxSize()) {
                 if (useRail && !isCreateRoute) {
                     LezonNavigationRail(
-                        isFeed = isFeedRoute,
+                        isHome = isHomeRoute,
                         isDiscover = isDiscoverRoute,
                         isCreate = isCreateRoute,
-                        isMessages = isMessagesRoute,
+                        isReels = isFeedRoute,
                         isProfile = isProfileRoute,
                         unreadCount = uiState.visibleUnreadMessagesCount,
-                        onFeed = { navigateTopLevel(FeedRoute) },
+                        onHome = { navigateTopLevel(HomeRoute) },
                         onDiscover = { navigateTopLevel(DiscoverRoute) },
                         onCreate = { navigateTopLevel(CreateRoute) },
-                        onMessages = { navigateTopLevel(MessagesRoute) },
+                        onReels = { navigateTopLevel(FeedRoute) },
                         onProfile = { navigateTopLevel(ProfileRoute) }
                     )
                 }
@@ -262,15 +294,15 @@ fun LezonApp(
                     bottomBar = {
                         if (!useRail && !isCreateRoute) {
                             LezonBottomBar(
-                                isFeed = isFeedRoute,
+                                isHome = isHomeRoute,
                                 isDiscover = isDiscoverRoute,
-                                isMessages = isMessagesRoute,
+                                isReels = isFeedRoute,
                                 isProfile = isProfileRoute,
                                 unreadCount = uiState.visibleUnreadMessagesCount,
-                                onFeed = { navigateTopLevel(FeedRoute) },
+                                onHome = { navigateTopLevel(HomeRoute) },
                                 onDiscover = { navigateTopLevel(DiscoverRoute) },
                                 onCreate = { navigateTopLevel(CreateRoute) },
-                                onMessages = { navigateTopLevel(MessagesRoute) },
+                                onReels = { navigateTopLevel(FeedRoute) },
                                 onProfile = { navigateTopLevel(ProfileRoute) }
                             )
                         }
@@ -279,7 +311,7 @@ fun LezonApp(
                 ) { innerPadding ->
                     NavHost(
                         navController = navController,
-                        startDestination = FeedRoute,
+                        startDestination = HomeRoute,
                         enterTransition = {
                             val enteringDetail =
                                 targetState.destination.hasRoute<SettingsRoute>() ||
@@ -338,6 +370,85 @@ fun LezonApp(
                             .fillMaxSize()
                             .padding(bottom = innerPadding.calculateBottomPadding())
                     ) {
+                        composable<HomeRoute> {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                HomeFeedScreen(
+                                    uiState = uiState,
+                                    onOpenReels = { videoId ->
+                                        viewModel.jumpToVideo(videoId)
+                                        navigateTopLevel(FeedRoute)
+                                    },
+                                    onOpenProfile = { userId ->
+                                        if (userId == uiState.currentUserId) navigateTopLevel(ProfileRoute)
+                                        else {
+                                            viewedUserId = userId
+                                            navController.navigate(UserProfileRoute) { launchSingleTop = true }
+                                        }
+                                    },
+                                    onToggleLike = viewModel::toggleLike,
+                                    onOpenComments = { videoId ->
+                                        viewModel.jumpToVideo(videoId)
+                                        viewModel.openComments(videoId)
+                                        navigateTopLevel(FeedRoute)
+                                    },
+                                    onToggleSave = viewModel::toggleSave,
+                                    onShareVideo = { video, author ->
+                                        LezonShareHelper.shareText(
+                                            context = context,
+                                            subject = "LEZON @${author.username}",
+                                            text = LezonShareHelper.buildVideoShareText(video, author),
+                                            chooserTitle = "Compartilhar publicação na LEZON"
+                                        )
+                                        viewModel.onVideoShared(video.id)
+                                    },
+                                    onRefresh = viewModel::refreshData
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .statusBarsPadding()
+                                        .padding(top = 8.dp, end = 12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier.size(44.dp).clip(RoundedCornerShape(14.dp))
+                                            .background(Color.Black.copy(alpha = 0.45f))
+                                            .clickable { navController.navigate(NotificationsRoute) { launchSingleTop = true } }
+                                            .testTag("home_notifications_button"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Outlined.Notifications, "Notificações", tint = Color.White)
+                                    }
+                                    Box(
+                                        modifier = Modifier.size(44.dp).clip(RoundedCornerShape(14.dp))
+                                            .background(Color.Black.copy(alpha = 0.45f))
+                                            .clickable { navigateTopLevel(MessagesRoute) }
+                                            .testTag("home_direct_button"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (uiState.visibleUnreadMessagesCount > 0) {
+                                            BadgedBox(badge = { Badge(containerColor = LezonPink) { Text(uiState.visibleUnreadMessagesCount.toString()) } }) {
+                                                Icon(Icons.Outlined.MailOutline, "Mensagens", tint = Color.White)
+                                            }
+                                        } else {
+                                            Icon(Icons.Outlined.MailOutline, "Mensagens", tint = Color.White)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        composable<NotificationsRoute> {
+                            NotificationsScreen(
+                                uiState = uiState,
+                                onOpenVideo = { videoId ->
+                                    viewModel.jumpToVideo(videoId)
+                                    navigateTopLevel(FeedRoute)
+                                },
+                                onOpenMessages = { navigateTopLevel(MessagesRoute) },
+                                onOpenAdmin = ::tryOpenAdmin,
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
                         composable<FeedRoute> {
                             FeedScreen(
                                 uiState = uiState,
@@ -410,6 +521,31 @@ fun LezonApp(
                                 }
                             )
                         }
+                        composable<UserProfileRoute> {
+                            UserProfileScreen(
+                                uiState = uiState,
+                                userId = viewedUserId,
+                                onBack = { navController.popBackStack() },
+                                onToggleFollow = viewModel::toggleFollow,
+                                onOpenMessage = { userId ->
+                                    viewModel.openChatWithUser(userId)
+                                    navigateTopLevel(MessagesRoute)
+                                },
+                                onShareProfile = {
+                                    val viewed = uiState.userById(viewedUserId)
+                                    LezonShareHelper.shareText(
+                                        context = context,
+                                        subject = "LEZON @${viewed.username}",
+                                        text = LezonShareHelper.buildProfileShareText(viewed),
+                                        chooserTitle = "Compartilhar perfil na LEZON"
+                                    )
+                                },
+                                onJumpToVideo = { videoId ->
+                                    viewModel.jumpToVideo(videoId)
+                                    navigateTopLevel(FeedRoute)
+                                }
+                            )
+                        }
                         composable<SettingsRoute> {
                             SettingsScreen(
                                 uiState = uiState,
@@ -451,6 +587,38 @@ fun LezonApp(
                 }
             }
                 }
+            }
+        }
+
+        // Publicação em segundo plano: janelinha flutuante no canto superior
+        // direito, abaixo da barra de status e das abas Seguindo/Para você,
+        // sobre qualquer tela logada, sem bloquear a navegação.
+        val publishUpload = if (rootStage == 2) uiState.publishUpload else null
+        // Guarda o último estado para a janelinha sair com animação, sem sumir de repente.
+        var lastPublishUpload by remember { mutableStateOf(publishUpload) }
+        LaunchedEffect(publishUpload) {
+            if (publishUpload != null) lastPublishUpload = publishUpload
+        }
+        AnimatedVisibility(
+            visible = publishUpload != null,
+            enter = fadeIn(tween(220)) + slideInVertically(tween(220)) { -it / 3 },
+            exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { -it / 3 },
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(top = 56.dp, end = 12.dp)
+        ) {
+            val upload = publishUpload ?: lastPublishUpload
+            if (upload != null) {
+                LezonPublishUploadOverlay(
+                    progress = upload.progress,
+                    stage = upload.stage,
+                    thumbnailUri = upload.thumbnailUri,
+                    errorMessage = upload.errorMessage,
+                    isSuccess = upload.isSuccess,
+                    onRetry = viewModel::retryPublishUpload,
+                    onDismiss = viewModel::dismissPublishUpload
+                )
             }
         }
 
@@ -540,15 +708,15 @@ fun LezonApp(
 
 @Composable
 private fun LezonBottomBar(
-    isFeed: Boolean,
+    isHome: Boolean,
     isDiscover: Boolean,
-    isMessages: Boolean,
+    isReels: Boolean,
     isProfile: Boolean,
     unreadCount: Int,
-    onFeed: () -> Unit,
+    onHome: () -> Unit,
     onDiscover: () -> Unit,
     onCreate: () -> Unit,
-    onMessages: () -> Unit,
+    onReels: () -> Unit,
     onProfile: () -> Unit
 ) {
     Column(
@@ -568,14 +736,14 @@ private fun LezonBottomBar(
         ) {
             BottomNavItem(
                 label = "Início",
-                icon = if (isFeed) Icons.Rounded.Home else Icons.Outlined.Home,
-                selected = isFeed,
-                onClick = onFeed,
+                icon = if (isHome) Icons.Rounded.Home else Icons.Outlined.Home,
+                selected = isHome,
+                onClick = onHome,
                 testTag = "nav_feed",
                 modifier = Modifier.weight(1f)
             )
             BottomNavItem(
-                label = "Descobrir",
+                label = "Explorar",
                 icon = if (isDiscover) Icons.Rounded.Explore else Icons.Outlined.Explore,
                 selected = isDiscover,
                 onClick = onDiscover,
@@ -625,12 +793,11 @@ private fun LezonBottomBar(
             }
 
             BottomNavItem(
-                label = "Mensagens",
-                icon = if (isMessages) Icons.Rounded.Mail else Icons.Outlined.MailOutline,
-                selected = isMessages,
-                badgeCount = unreadCount,
-                onClick = onMessages,
-                testTag = "nav_messages",
+                label = "Reels",
+                icon = if (isReels) Icons.Rounded.SmartDisplay else Icons.Outlined.SmartDisplay,
+                selected = isReels,
+                onClick = onReels,
+                testTag = "nav_reels",
                 modifier = Modifier.weight(1f)
             )
             BottomNavItem(
@@ -700,16 +867,16 @@ private fun BottomNavItem(
 
 @Composable
 private fun LezonNavigationRail(
-    isFeed: Boolean,
+    isHome: Boolean,
     isDiscover: Boolean,
     isCreate: Boolean,
-    isMessages: Boolean,
+    isReels: Boolean,
     isProfile: Boolean,
     unreadCount: Int,
-    onFeed: () -> Unit,
+    onHome: () -> Unit,
     onDiscover: () -> Unit,
     onCreate: () -> Unit,
-    onMessages: () -> Unit,
+    onReels: () -> Unit,
     onProfile: () -> Unit
 ) {
     NavigationRail(
@@ -729,9 +896,9 @@ private fun LezonNavigationRail(
         )
         Spacer(modifier = Modifier.height(12.dp))
         NavigationRailItem(
-            selected = isFeed,
-            onClick = onFeed,
-            icon = { Icon(if (isFeed) Icons.Rounded.Home else Icons.Outlined.Home, "Início") },
+            selected = isHome,
+            onClick = onHome,
+            icon = { Icon(if (isHome) Icons.Rounded.Home else Icons.Outlined.Home, "Início") },
             label = { Text("Início") },
             colors = railColors
         )
@@ -739,7 +906,7 @@ private fun LezonNavigationRail(
             selected = isDiscover,
             onClick = onDiscover,
             icon = { Icon(if (isDiscover) Icons.Rounded.Explore else Icons.Outlined.Explore, "Descobrir") },
-            label = { Text("Descobrir") },
+            label = { Text("Explorar") },
             colors = railColors
         )
         NavigationRailItem(
@@ -750,18 +917,10 @@ private fun LezonNavigationRail(
             colors = railColors
         )
         NavigationRailItem(
-            selected = isMessages,
-            onClick = onMessages,
-            icon = {
-                if (unreadCount > 0) {
-                    BadgedBox(badge = { Badge(containerColor = LezonPink) { Text(unreadCount.toString()) } }) {
-                        Icon(if (isMessages) Icons.Rounded.Mail else Icons.Outlined.MailOutline, "Mensagens")
-                    }
-                } else {
-                    Icon(if (isMessages) Icons.Rounded.Mail else Icons.Outlined.MailOutline, "Mensagens")
-                }
-            },
-            label = { Text("Mensagens") },
+            selected = isReels,
+            onClick = onReels,
+            icon = { Icon(if (isReels) Icons.Rounded.SmartDisplay else Icons.Outlined.SmartDisplay, "Reels") },
+            label = { Text("Reels") },
             colors = railColors
         )
         NavigationRailItem(

@@ -21,6 +21,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -53,7 +56,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.text.input.ImeAction
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
+import kotlin.math.abs
+import kotlin.math.min
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -121,16 +129,37 @@ fun FeedScreen(
     val videos = remember(uiState.videos, uiState.users, uiState.follows, uiState.feedTab, uiState.currentUserId) {
         uiState.visibleFeedVideos()
     }
-    val pagerState = rememberPagerState(pageCount = { videos.size })
+    // Paginação visual: compõe só um lote por vez (o pager pré-carrega a
+    // página vizinha) e amplia o lote conforme o usuário chega perto do fim.
+    // A lista real continua inteira em [videos]; nada é escondido de vez.
+    var visibleCount by rememberSaveable(uiState.feedTab) { mutableIntStateOf(FEED_PAGE_BATCH) }
+    val displayedVideos = remember(videos, visibleCount) {
+        videos.take(visibleCount.coerceAtLeast(1))
+    }
+    val pagerState = rememberPagerState(pageCount = { displayedVideos.size })
 
-    LaunchedEffect(uiState.jumpToVideoId, videos) {
+    LaunchedEffect(pagerState.currentPage, displayedVideos.size, videos.size) {
+        if (displayedVideos.size < videos.size &&
+            pagerState.currentPage >= displayedVideos.size - FEED_PREFETCH_MARGIN
+        ) {
+            visibleCount = min(videos.size, visibleCount + FEED_PAGE_BATCH)
+        }
+    }
+
+    LaunchedEffect(uiState.jumpToVideoId, videos, visibleCount) {
         val targetId = uiState.jumpToVideoId
         if (!targetId.isNullOrBlank() && videos.isNotEmpty()) {
             val idx = videos.indexOfFirst { it.id == targetId }
-            if (idx >= 0) {
-                pagerState.scrollToPage(idx)
+            when {
+                idx < 0 -> onConsumeJumpToVideo()
+                // Alvo fora do lote atual: amplia até ele e espera a
+                // recomposição (este efeito roda de novo com o lote novo).
+                idx >= visibleCount -> visibleCount = idx + FEED_PAGE_BATCH
+                else -> {
+                    pagerState.scrollToPage(idx)
+                    onConsumeJumpToVideo()
+                }
             }
-            onConsumeJumpToVideo()
         }
     }
 
@@ -191,19 +220,23 @@ fun FeedScreen(
         } else {
             VerticalPager(
                 state = pagerState,
-                beyondViewportPageCount = 0,
-                key = { index -> videos[index].id },
+                // Vizinhas compostas para pré-carregar pausadas/mudas;
+                // só a página atual toca (com som).
+                beyondViewportPageCount = 1,
+                key = { index -> displayedVideos[index].id },
                 modifier = Modifier.fillMaxSize()
             ) { page ->
-                val video = videos[page]
+                val video = displayedVideos[page]
                 val author = uiState.userById(video.authorId)
                 val isCurrentPage = pagerState.currentPage == page && isFeedRouteActive
+                val isNeighborPage = abs(page - pagerState.currentPage) <= 1 && isFeedRouteActive
 
                 FeedVideoCard(
                     video = video,
                     author = author,
                     currentUserId = uiState.currentUserId,
                     isActive = isCurrentPage,
+                    shouldPreload = isNeighborPage,
                     isLiked = video.id in uiState.likedVideoIds,
                     isSaved = video.id in uiState.savedVideoIds,
                     isFollowing = uiState.isFollowing(author.id),
@@ -212,6 +245,13 @@ fun FeedScreen(
                     onAdvanceNextVideo = {
                         if (page + 1 < videos.size) {
                             scope.launch {
+                                if (page + 1 >= displayedVideos.size) {
+                                    visibleCount = min(
+                                        videos.size,
+                                        page + 1 + FEED_PAGE_BATCH
+                                    )
+                                    yield()
+                                }
                                 pagerState.animateScrollToPage(page + 1)
                             }
                         }
@@ -323,6 +363,26 @@ fun FeedScreen(
             uiState.comments.filter { it.videoId == commentsVideoId }
         }
         var commentText by rememberSaveable(commentsVideoId) { mutableStateOf("") }
+        val commentsListState = rememberLazyListState()
+        var scrollToNewComment by remember(commentsVideoId) { mutableStateOf(false) }
+
+        // Depois de enviar, rola até o comentário novo quando ele entra na
+        // lista (inserção otimista/confirmação ficam no repositório).
+        LaunchedEffect(comments.size, scrollToNewComment) {
+            if (scrollToNewComment && comments.isNotEmpty()) {
+                commentsListState.animateScrollToItem(comments.lastIndex)
+                scrollToNewComment = false
+            }
+        }
+
+        fun sendComment() {
+            val text = commentText.trim()
+            if (text.isEmpty()) return
+            onAddComment(text)
+            // Limpa só depois de entregar o comentário para envio.
+            commentText = ""
+            scrollToNewComment = true
+        }
 
         ModalBottomSheet(
             onDismissRequest = onCloseComments,
@@ -373,13 +433,18 @@ fun FeedScreen(
                     }
                 } else {
                     LazyColumn(
+                        state = commentsListState,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth(),
                         contentPadding = PaddingValues(18.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        items(comments, key = { it.id }) { comment ->
+                        items(
+                            comments,
+                            key = { it.id },
+                            contentType = { "comment" }
+                        ) { comment ->
                             CommentItemRow(
                                 comment = comment,
                                 author = uiState.userById(comment.authorId)
@@ -402,6 +467,8 @@ fun FeedScreen(
                         onValueChange = { commentText = it.take(240) },
                         placeholder = { Text("Comente com respeito...", color = LezonMuted) },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        keyboardActions = KeyboardActions(onSend = { sendComment() }),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = LezonLime,
                             unfocusedBorderColor = LezonLine,
@@ -417,12 +484,8 @@ fun FeedScreen(
                     )
                     LezonPrimaryButton(
                         text = "Enviar",
-                        onClick = {
-                            if (commentText.isNotBlank()) {
-                                onAddComment(commentText)
-                                commentText = ""
-                            }
-                        },
+                        onClick = { sendComment() },
+                        enabled = commentText.isNotBlank(),
                         height = 52.dp,
                         modifier = Modifier.testTag("comment_send_button")
                     )
@@ -681,3 +744,6 @@ private fun OptionalUpdateBannerCard(
         }
     }
 }
+
+private const val FEED_PAGE_BATCH = 12
+private const val FEED_PREFETCH_MARGIN = 4

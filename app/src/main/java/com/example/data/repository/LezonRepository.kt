@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import com.example.data.local.CommentEntity
+import com.example.data.local.FeedCacheStore
 import com.example.data.local.FollowEntity
 import com.example.data.local.MessageEntity
 import com.example.data.local.OfflineStorageManager
@@ -61,7 +62,8 @@ class LezonRepository(
     private val sessionStore: SessionStore,
     private val supabase: SupabaseService = SupabaseService(sessionStore),
     private val r2UploadService: R2UploadService = R2UploadService(),
-    private val offlineStorage: OfflineStorageManager = OfflineStorageManager(context)
+    private val offlineStorage: OfflineStorageManager = OfflineStorageManager(context),
+    private val feedCache: FeedCacheStore = FeedCacheStore(context)
 ) {
     companion object {
         const val SAMPLE_VIDEO_URL =
@@ -80,6 +82,26 @@ class LezonRepository(
 
     private val _snapshot = MutableStateFlow(SupabaseSnapshot())
     val snapshot: StateFlow<SupabaseSnapshot> = _snapshot.asStateFlow()
+
+    suspend fun loadCachedFeed() {
+        if (_snapshot.value.videos.isNotEmpty()) return
+        val cached = feedCache.load() ?: return
+        if (_snapshot.value.videos.isEmpty()) {
+            _snapshot.value = _snapshot.value.copy(
+                users = cached.users, videos = cached.videos,
+                comments = cached.comments, follows = cached.follows
+            )
+        }
+    }
+
+    private suspend fun saveFeedCache() {
+        val snap = _snapshot.value
+        feedCache.save(snap.users, snap.videos, snap.comments, snap.follows)
+    }
+
+    suspend fun checkUsernameAvailable(username: String): Result<Boolean> = runCatching {
+        supabase.isUsernameAvailable(username)
+    }
 
     suspend fun refreshAll(): Result<Unit> = runCatching {
         offlineStorage.refreshStats()
@@ -213,7 +235,7 @@ class LezonRepository(
                 ?.map { it.videoId }
                 ?.toSet()
                 ?: previous.savedVideoIds,
-            comments = comentariosRes.getOrNull()?.map {
+            comments = comentariosRes.getOrNull()?.sortedBy { it.criadoEm }?.map {
                 CommentEntity(
                     id = it.id,
                     videoId = it.videoId,
@@ -244,6 +266,7 @@ class LezonRepository(
                 )
             } ?: previous.messages
         )
+        saveFeedCache()
     }
 
     suspend fun login(email: String, password: String): AuthResult {
@@ -253,6 +276,7 @@ class LezonRepository(
                 return AuthResult.Error("Preencha e-mail e senha.")
             }
             val session = supabase.signInWithPassword(cleanEmail, password)
+            applyPendingProfilePhoto(session.userId, cleanEmail)
             val refreshOutcome = refreshAll()
             val refreshErr = refreshOutcome.exceptionOrNull()
             if (refreshErr?.message?.contains("bloqueada", ignoreCase = true) == true) {
@@ -280,7 +304,9 @@ class LezonRepository(
         username: String,
         city: String,
         email: String,
-        password: String
+        password: String,
+        birthDateIso: String = "",
+        photoUri: String = ""
     ): AuthResult {
         val cleanName = name.trim()
         val cleanUsername = username.trim().lowercase().removePrefix("@")
@@ -297,6 +323,10 @@ class LezonRepository(
         if (password.length < 6) {
             return AuthResult.Error("A senha precisa ter pelo menos 6 caracteres.")
         }
+        if (birthDateIso.isNotBlank() && !birthDateIso.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) {
+            return AuthResult.Error("Confira a data de nascimento.")
+        }
+        val pendingPhotoPath = copyPendingProfilePhoto(photoUri, cleanEmail)
 
         return try {
             val (session, needsEmailConfirmation) = supabase.signUp(
@@ -304,13 +334,18 @@ class LezonRepository(
                 username = cleanUsername,
                 city = cleanCity,
                 email = cleanEmail,
-                password = password
+                password = password,
+                birthDateIso = birthDateIso
             )
             if (needsEmailConfirmation || session == null) {
+                savePendingProfile(cleanEmail, cleanName, cleanUsername, pendingPhotoPath)
                 AuthResult.EmailConfirmationRequired(
                     "Conta criada! Enviamos um link de confirmação para $cleanEmail."
                 )
             } else {
+                if (pendingPhotoPath.isNotBlank()) {
+                    uploadPendingProfilePhoto(session.userId, cleanEmail, pendingPhotoPath)
+                }
                 refreshAll()
                 AuthResult.Success(
                     userId = session.userId,
@@ -324,6 +359,71 @@ class LezonRepository(
                     "Não foi possível criar a conta agora. Tente novamente."
                 )
             )
+        }
+    }
+
+    private fun pendingPrefs() =
+        context.getSharedPreferences("lezon_pending_profile", Context.MODE_PRIVATE)
+
+    private suspend fun copyPendingProfilePhoto(photoUri: String, email: String): String =
+        withContext(Dispatchers.IO) {
+            if (photoUri.isBlank()) return@withContext ""
+            runCatching {
+                val uri = Uri.parse(photoUri)
+                val type = context.contentResolver.getType(uri).orEmpty()
+                val ext = when {
+                    type.contains("png") -> "png"
+                    type.contains("webp") -> "webp"
+                    else -> "jpg"
+                }
+                val dir = File(context.filesDir, "pending_profile").apply { mkdirs() }
+                val dest = File(dir, "foto_${email.hashCode().toString().replace("-", "n")}.$ext")
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(dest).use { input.copyTo(it) }
+                } ?: return@runCatching ""
+                if (dest.length() > 0) dest.absolutePath else ""
+            }.getOrDefault("")
+        }
+
+    private fun savePendingProfile(email: String, name: String, username: String, photoPath: String) {
+        if (photoPath.isBlank()) return
+        pendingPrefs().edit().putString("email", email).putString("name", name)
+            .putString("username", username).putString("photoPath", photoPath).apply()
+    }
+
+    private suspend fun applyPendingProfilePhoto(userId: String, email: String) {
+        val prefs = pendingPrefs()
+        if (prefs.getString("email", "") != email) return
+        val path = prefs.getString("photoPath", "").orEmpty()
+        if (path.isNotBlank()) uploadPendingProfilePhoto(userId, email, path)
+    }
+
+    private suspend fun uploadPendingProfilePhoto(userId: String, email: String, photoPath: String) {
+        runCatching {
+            val file = File(photoPath)
+            if (!file.exists() || file.length() == 0L) return
+            val token = supabase.getValidAccessToken() ?: return
+            val contentType = when (file.extension.lowercase()) {
+                "png" -> "image/png"; "webp" -> "image/webp"; else -> "image/jpeg"
+            }
+            val uploaded = r2UploadService.requestSignedUrlAndUpload(
+                localFile = file, contentType = contentType, supabaseAccessToken = token
+            ).getOrThrow()
+            val current = _snapshot.value.users.firstOrNull { it.id == userId }
+            supabase.updatePerfil(
+                userId = userId,
+                request = PerfilUpdateRequest(
+                    nome = current?.name ?: pendingPrefs().getString("name", "Usuário LEZON")!!,
+                    usuario = current?.username ?: pendingPrefs().getString("username", "usuario")!!,
+                    fotoUrl = uploaded.publicVideoUrl,
+                    corAvatar = current?.color ?: "purple",
+                    bio = current?.bio ?: "",
+                    cidade = current?.city ?: "Portel/PA"
+                ),
+                accessToken = token
+            )
+            file.delete()
+            if (pendingPrefs().getString("email", "") == email) pendingPrefs().edit().clear().apply()
         }
     }
 
@@ -341,6 +441,7 @@ class LezonRepository(
     suspend fun logout() {
         supabase.signOut()
         _snapshot.value = SupabaseSnapshot()
+        loadCachedFeed()
     }
 
     suspend fun updateProfile(
@@ -383,53 +484,83 @@ class LezonRepository(
 
     suspend fun toggleLike(userId: String, videoId: String): Result<Unit> = runCatching {
         val token = supabase.getValidAccessToken() ?: error("Sessão expirada.")
-        val currentlyLiked = videoId in _snapshot.value.likedVideoIds
-        if (currentlyLiked) {
-            supabase.unlikeVideo(videoId, userId, token)
-        } else {
-            supabase.likeVideo(videoId, userId, token)
+        val wasLiked = videoId in _snapshot.value.likedVideoIds
+        fun apply(liked: Boolean) {
+            val snap = _snapshot.value
+            _snapshot.value = snap.copy(
+                likedVideoIds = if (liked) snap.likedVideoIds + videoId else snap.likedVideoIds - videoId,
+                videos = snap.videos.map { if (it.id == videoId) it.copy(likes = (it.likes + if (liked) 1 else -1).coerceAtLeast(0)) else it }
+            )
         }
-        refreshAll().getOrThrow()
+        apply(!wasLiked)
+        try {
+            if (wasLiked) supabase.unlikeVideo(videoId, userId, token)
+            else supabase.likeVideo(videoId, userId, token)
+            saveFeedCache()
+        } catch (e: Exception) { apply(wasLiked); throw e }
     }
 
     suspend fun toggleSave(userId: String, videoId: String): Result<Boolean> = runCatching {
         val token = supabase.getValidAccessToken() ?: error("Sessão expirada.")
-        val currentlySaved = videoId in _snapshot.value.savedVideoIds
-        if (currentlySaved) {
-            supabase.unsaveVideo(videoId, userId, token)
-        } else {
-            supabase.saveVideo(videoId, userId, token)
+        val wasSaved = videoId in _snapshot.value.savedVideoIds
+        _snapshot.value = _snapshot.value.copy(
+            savedVideoIds = if (wasSaved) _snapshot.value.savedVideoIds - videoId else _snapshot.value.savedVideoIds + videoId
+        )
+        try {
+            if (wasSaved) supabase.unsaveVideo(videoId, userId, token)
+            else supabase.saveVideo(videoId, userId, token)
+            !wasSaved
+        } catch (e: Exception) {
+            _snapshot.value = _snapshot.value.copy(
+                savedVideoIds = if (wasSaved) _snapshot.value.savedVideoIds + videoId else _snapshot.value.savedVideoIds - videoId
+            ); throw e
         }
-        refreshAll().getOrThrow()
-        !currentlySaved
     }
 
     suspend fun incrementShare(videoId: String): Result<Unit> = runCatching {
-        val token = supabase.getValidAccessToken() ?: error("Sessão expirada.")
-        supabase.incrementShare(videoId, token)
-        refreshAll().getOrThrow()
+        _snapshot.value = _snapshot.value.copy(videos = _snapshot.value.videos.map {
+            if (it.id == videoId) it.copy(shares = it.shares + 1) else it
+        })
+        val token = supabase.getValidAccessToken() ?: return@runCatching
+        runCatching { supabase.incrementShare(videoId, token) }
+        saveFeedCache()
     }
 
     suspend fun toggleFollow(followerId: String, targetUserId: String): Result<Boolean> = runCatching {
         val token = supabase.getValidAccessToken() ?: error("Sessão expirada.")
-        val currentlyFollowing = _snapshot.value.follows.any {
-            it.followerId == followerId && it.followingId == targetUserId
+        val wasFollowing = _snapshot.value.follows.any { it.followerId == followerId && it.followingId == targetUserId }
+        fun apply(following: Boolean) {
+            val snap = _snapshot.value
+            _snapshot.value = snap.copy(follows = if (following)
+                snap.follows + FollowEntity(followerId, targetUserId)
+            else snap.follows.filterNot { it.followerId == followerId && it.followingId == targetUserId })
         }
-        if (currentlyFollowing) {
-            supabase.unfollow(followerId, targetUserId, token)
-        } else {
-            supabase.follow(followerId, targetUserId, token)
-        }
-        refreshAll().getOrThrow()
-        !currentlyFollowing
+        apply(!wasFollowing)
+        try {
+            if (wasFollowing) supabase.unfollow(followerId, targetUserId, token)
+            else supabase.follow(followerId, targetUserId, token)
+            saveFeedCache(); !wasFollowing
+        } catch (e: Exception) { apply(wasFollowing); throw e }
     }
 
     suspend fun addComment(videoId: String, authorId: String, text: String): Result<Unit> = runCatching {
         val clean = text.trim()
         if (clean.isBlank()) return@runCatching
         val token = supabase.getValidAccessToken() ?: error("Sessão expirada.")
-        supabase.addComment(videoId, authorId, clean, token)
-        refreshAll().getOrThrow()
+        val tempId = "temp_${System.currentTimeMillis()}"
+        val optimistic = CommentEntity(tempId, videoId, authorId, clean,
+            java.time.Instant.now().toString())
+        _snapshot.value = _snapshot.value.copy(comments = _snapshot.value.comments + optimistic)
+        try {
+            val inserted = supabase.addComment(videoId, authorId, clean, token)
+            _snapshot.value = _snapshot.value.copy(comments = _snapshot.value.comments.map {
+                if (it.id == tempId) CommentEntity(inserted.id, inserted.videoId, inserted.autorId, inserted.texto, inserted.criadoEm) else it
+            })
+            saveFeedCache()
+        } catch (e: Exception) {
+            _snapshot.value = _snapshot.value.copy(comments = _snapshot.value.comments.filterNot { it.id == tempId })
+            throw e
+        }
     }
 
     suspend fun submitReport(
@@ -558,7 +689,8 @@ class LezonRepository(
         filterContrast: Int,
         audio: String,
         visibility: String,
-        sizeMB: Int
+        sizeMB: Int,
+        onProgress: (Float, String) -> Unit = { _, _ -> }
     ): Result<VideoEntity> = runCatching {
         val token = supabase.getValidAccessToken() ?: error("Sessão expirada.")
 
@@ -567,10 +699,12 @@ class LezonRepository(
                 val file = File(localFilePath)
                 when {
                     r2UploadService.isSignerConfigured -> {
+                        onProgress(0.02f, "Preparando o envio")
                         r2UploadService.requestSignedUrlAndUpload(
                             localFile = file,
                             contentType = "video/mp4",
-                            supabaseAccessToken = token
+                            supabaseAccessToken = token,
+                            onProgress = { p -> onProgress(0.05f + p * 0.85f, "Enviando o vídeo") }
                         ).getOrThrow().publicVideoUrl
                     }
                     r2SignedPutUrl.isNotBlank() -> {
@@ -578,7 +712,8 @@ class LezonRepository(
                             localFile = file,
                             signedPutUrl = r2SignedPutUrl,
                             publicVideoUrl = r2PublicUrl,
-                            contentType = "video/mp4"
+                            contentType = "video/mp4",
+                            onProgress = { p -> onProgress(0.05f + p * 0.85f, "Enviando o vídeo") }
                         ).getOrThrow().publicVideoUrl
                     }
                     else -> {
@@ -600,6 +735,7 @@ class LezonRepository(
             .take(8)
             .ifEmpty { listOf("#Portel", "#LEZON") }
 
+        onProgress(0.93f, "Publicando na LEZON")
         val inserted = supabase.insertVideo(
             request = VideoInsertRequest(
                 donoId = authorId,
@@ -618,9 +754,7 @@ class LezonRepository(
             ),
             accessToken = token
         )
-        refreshAll().getOrThrow()
-
-        VideoEntity(
+        val created = VideoEntity(
             id = inserted.id,
             authorId = inserted.donoId,
             videoUri = inserted.videoUrl,
@@ -640,6 +774,12 @@ class LezonRepository(
             sticker = inserted.adesivo,
             removed = inserted.removido
         )
+        _snapshot.value = _snapshot.value.copy(
+            videos = listOf(created) + _snapshot.value.videos.filterNot { it.id == created.id }
+        )
+        saveFeedCache()
+        onProgress(1f, "Publicado")
+        created
     }
 
     suspend fun sendMessage(senderId: String, receiverId: String, text: String): Result<Unit> =

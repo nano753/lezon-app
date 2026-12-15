@@ -9,7 +9,12 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.Buffer
+import okio.BufferedSink
+import okio.ForwardingSink
+import okio.buffer
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -37,7 +42,8 @@ class R2UploadService {
     suspend fun requestSignedUrlAndUpload(
         localFile: File,
         contentType: String = "video/mp4",
-        supabaseAccessToken: String
+        supabaseAccessToken: String,
+        onProgress: (Float) -> Unit = {}
     ): Result<R2UploadedMedia> = withContext(Dispatchers.IO) {
         runCatching {
             if (!isSignerConfigured) {
@@ -84,7 +90,8 @@ class R2UploadService {
                 localFile = localFile,
                 signedPutUrl = presignedPutUrl,
                 publicVideoUrl = publicUrl,
-                contentType = contentType
+                contentType = contentType,
+                onProgress = onProgress
             ).getOrThrow()
         }
     }
@@ -93,7 +100,8 @@ class R2UploadService {
         localFile: File,
         signedPutUrl: String,
         publicVideoUrl: String,
-        contentType: String = "video/mp4"
+        contentType: String = "video/mp4",
+        onProgress: (Float) -> Unit = {}
     ): Result<R2UploadedMedia> = withContext(Dispatchers.IO) {
         runCatching {
             val cleanPutUrl = signedPutUrl.trim()
@@ -110,7 +118,7 @@ class R2UploadService {
             val putRequest = Request.Builder()
                 .url(cleanPutUrl)
                 .addHeader("Content-Type", contentType)
-                .put(localFile.asRequestBody(contentType.toMediaType()))
+                .put(ProgressRequestBody(localFile.asRequestBody(contentType.toMediaType()), localFile.length(), onProgress))
                 .build()
 
             client.newCall(putRequest).execute().use { res ->
@@ -120,5 +128,35 @@ class R2UploadService {
             }
             R2UploadedMedia(publicVideoUrl = cleanPublicUrl)
         }
+    }
+}
+
+private class ProgressRequestBody(
+    private val delegate: RequestBody,
+    private val totalBytes: Long,
+    private val onProgress: (Float) -> Unit
+) : RequestBody() {
+    override fun contentType() = delegate.contentType()
+    override fun contentLength(): Long = if (totalBytes > 0) totalBytes else delegate.contentLength()
+    override fun writeTo(sink: BufferedSink) {
+        var sent = 0L
+        var lastPercent = -1
+        val counting = object : ForwardingSink(sink) {
+            override fun write(source: Buffer, byteCount: Long) {
+                super.write(source, byteCount)
+                sent += byteCount
+                if (totalBytes > 0) {
+                    val percent = ((sent * 100) / totalBytes).toInt().coerceIn(0, 100)
+                    if (percent != lastPercent) {
+                        lastPercent = percent
+                        onProgress(percent / 100f)
+                    }
+                }
+            }
+        }
+        val buffered = counting.buffer()
+        delegate.writeTo(buffered)
+        buffered.flush()
+        onProgress(1f)
     }
 }

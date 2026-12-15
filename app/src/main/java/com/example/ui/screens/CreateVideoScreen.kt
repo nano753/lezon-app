@@ -1093,6 +1093,12 @@ private fun PublishStage(
     onPublished: (String) -> Unit
 ) {
     var addLocation by remember { mutableStateOf(true) }
+    // Trava só o toque repetido nesta tela. A publicação roda em segundo
+    // plano (janelinha global no MainActivity); aqui não há tela de espera.
+    var publishRequested by remember { mutableStateOf(false) }
+    LaunchedEffect(draft.previewUri) {
+        if (draft.previewUri.isBlank()) publishRequested = false
+    }
 
     Column(
         modifier = Modifier
@@ -1367,6 +1373,8 @@ private fun PublishStage(
         ) {
             Button(
                 onClick = {
+                    if (publishRequested) return@Button
+                    publishRequested = true
                     if (addLocation && !draft.caption.contains("Portel/PA")) {
                         val base = draft.caption.trim()
                         viewModel.updateDraftCaption(
@@ -1377,9 +1385,16 @@ private fun PublishStage(
                             }
                         )
                     }
-                    viewModel.publishDraft(onPublished)
+                    // Contrato: o ViewModel aceita o rascunho, publica em
+                    // segundo plano e chama onPublished("") na hora (ou com
+                    // o id se já concluiu). Os dois casos saem desta tela
+                    // para o feed/perfil; sem toast duplicado aqui. Se a
+                    // publicação for recusada, o voltar continua livre.
+                    viewModel.publishDraft { publishedId ->
+                        onPublished(publishedId)
+                    }
                 },
-                enabled = !draft.isPublishing && !draft.isProcessingPick,
+                enabled = !publishRequested && !draft.isProcessingPick,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Color.Transparent,
                     contentColor = LezonDarkText,
@@ -1396,17 +1411,7 @@ private fun PublishStage(
                     )
                     .testTag("publish_video_button")
             ) {
-                if (draft.isPublishing) {
-                    CircularProgressIndicator(
-                        color = LezonDarkText,
-                        strokeWidth = 3.dp,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text("Publicando na LEZON...", fontWeight = FontWeight.Black, fontSize = 16.sp)
-                } else {
-                    Text("Publicar", fontWeight = FontWeight.Black, fontSize = 17.sp)
-                }
+                Text("Publicar", fontWeight = FontWeight.Black, fontSize = 17.sp)
             }
         }
     }

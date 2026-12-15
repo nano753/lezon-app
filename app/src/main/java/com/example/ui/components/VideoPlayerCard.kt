@@ -4,8 +4,10 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.RenderEffect
 import android.graphics.Shader
+import android.content.Context
 import android.os.Build
 import android.view.LayoutInflater
+import java.io.File
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -100,8 +102,15 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.example.data.local.UserEntity
@@ -140,11 +149,43 @@ fun buildCssFilterColorMatrix(
     return satMatrix
 }
 
+/**
+ * Cache de mídia compartilhado do app (um só, no cacheDir): o vídeo que a
+ * página vizinha pré-carregou não é baixado de novo ao virar página atual,
+ * e voltar a um vídeo já visto sai do disco. Teto de 200 MB com despejo
+ * dos menos usados; usa applicationContext para não segurar nenhuma tela.
+ */
+@OptIn(UnstableApi::class)
+private object LezonMediaCache {
+    @Volatile
+    private var cache: SimpleCache? = null
+
+    fun get(context: Context): SimpleCache =
+        cache ?: synchronized(this) {
+            cache ?: SimpleCache(
+                File(context.applicationContext.cacheDir, "lezon_video_cache"),
+                LeastRecentlyUsedCacheEvictor(200L * 1024 * 1024),
+                StandaloneDatabaseProvider(context.applicationContext)
+            ).also { cache = it }
+        }
+
+    fun mediaSourceFactory(context: Context): DefaultMediaSourceFactory {
+        val upstream = DefaultDataSource.Factory(context.applicationContext)
+        val cacheDataSource = CacheDataSource.Factory()
+            .setCache(get(context))
+            .setUpstreamDataSourceFactory(upstream)
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        return DefaultMediaSourceFactory(context.applicationContext)
+            .setDataSourceFactory(cacheDataSource)
+    }
+}
+
 @OptIn(UnstableApi::class)
 @Composable
 fun LezonVideoSurface(
     videoUri: String,
     isActive: Boolean,
+    shouldPreload: Boolean = false,
     saturate: Int,
     brightness: Int,
     contrast: Int,
@@ -157,7 +198,9 @@ fun LezonVideoSurface(
     onVideoEnded: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    if (!isActive) {
+    // Fora da janela do feed (nem atual, nem vizinha): sem player nenhum.
+    // Vizinha com shouldPreload: player preparado, pausado e mudo.
+    if (!isActive && !shouldPreload) {
         Box(
             modifier = modifier.background(Color(0xFF111111))
         )
@@ -175,12 +218,29 @@ fun LezonVideoSurface(
         val renderersFactory = DefaultRenderersFactory(context).apply {
             setEnableDecoderFallback(true)
         }
-        ExoPlayer.Builder(context, renderersFactory).build().apply {
-            repeatMode = if (shouldLoop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
-            volume = if (startMuted) 0f else 1f
-            setMediaItem(MediaItem.fromUri(videoUri))
-            prepare()
-        }
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(2_000, 15_000, 500, 1_000)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+        ExoPlayer.Builder(context, renderersFactory)
+            .setLoadControl(loadControl)
+            .build().apply {
+                repeatMode = if (shouldLoop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+                // Só a página atual faz som; pré-carga nasce muda e pausada.
+                volume = if (isActive && !startMuted) 1f else 0f
+                playWhenReady = false
+                val mediaItem = MediaItem.fromUri(videoUri)
+                if (videoUri.startsWith("http://") || videoUri.startsWith("https://")) {
+                    setMediaSource(
+                        LezonMediaCache.mediaSourceFactory(context)
+                            .createMediaSource(mediaItem)
+                    )
+                } else {
+                    // Arquivo local/content: sem passar pelo cache de rede.
+                    setMediaItem(mediaItem)
+                }
+                prepare()
+            }
     }
 
     DisposableEffect(exoPlayer) {
@@ -216,8 +276,8 @@ fun LezonVideoSurface(
         exoPlayer.playWhenReady = isActive && !userPaused && !isBlurred
     }
 
-    LaunchedEffect(isMuted) {
-        exoPlayer.volume = if (isMuted) 0f else 1f
+    LaunchedEffect(isActive, isMuted) {
+        exoPlayer.volume = if (isActive && !isMuted) 1f else 0f
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
@@ -283,6 +343,9 @@ fun LezonVideoSurface(
                                     hasPlaybackError = false
                                     exoPlayer.prepare()
                                     exoPlayer.playWhenReady = true
+                                } else if (!isActive) {
+                                    // Página vizinha pré-carregada não toca no toque.
+                                    Unit
                                 } else if (exoPlayer.isPlaying) {
                                     userPaused = true
                                     exoPlayer.pause()
@@ -385,6 +448,7 @@ fun FeedVideoCard(
     author: UserEntity,
     currentUserId: String,
     isActive: Boolean,
+    shouldPreload: Boolean = false,
     isLiked: Boolean,
     isSaved: Boolean,
     isFollowing: Boolean,
@@ -438,15 +502,22 @@ fun FeedVideoCard(
         }
     }
 
-    val discRotation by rememberInfiniteTransition(label = "discSpin").animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "discAngle"
-    )
+    // Só a página atual anima o disquinho; vizinha pré-carregada fica
+    // parada para não recompor a cada frame e travar a rolagem.
+    val discRotation: Float = if (isActive) {
+        val angle by rememberInfiniteTransition(label = "discSpin").animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 4000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "discAngle"
+        )
+        angle
+    } else {
+        0f
+    }
 
     Box(
         modifier = modifier
@@ -456,10 +527,12 @@ fun FeedVideoCard(
         LezonVideoSurface(
             videoUri = video.videoUri,
             isActive = isActive,
+            shouldPreload = shouldPreload,
             saturate = video.filterSaturate,
             brightness = video.filterBrightness,
             contrast = video.filterContrast,
-            startMuted = true,
+            // Página atual toca com som; vizinha pré-carrega muda/pausada.
+            startMuted = false,
             isBlurred = showEndCard,
             restartTrigger = restartTrigger,
             onProgressChanged = { progress = it },

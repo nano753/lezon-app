@@ -126,7 +126,8 @@ class SupabaseService(
         username: String,
         city: String,
         email: String,
-        password: String
+        password: String,
+        birthDateIso: String = ""
     ): Pair<SupabaseSession?, Boolean> {
         requireConfigured()
         val cleanEmail = email.trim().lowercase()
@@ -144,6 +145,7 @@ class SupabaseService(
             put("nome", cleanName)
             put("usuario", cleanUsername)
             put("cidade", cleanCity)
+            if (birthDateIso.isNotBlank()) put("data_nascimento", birthDateIso)
         }
         val payload = json.encodeToString(
             AuthSignUpRequest(email = cleanEmail, password = password, data = metadata)
@@ -222,6 +224,13 @@ class SupabaseService(
     private fun encodeParam(value: String): String =
         URLEncoder.encode(value, StandardCharsets.UTF_8.name())
 
+    suspend fun isUsernameAvailable(username: String): Boolean {
+        requireConfigured()
+        val clean = username.trim().lowercase().removePrefix("@")
+        if (!clean.matches(Regex("[a-z0-9._]{3,24}"))) return false
+        return !checkUsernameTaken(clean)
+    }
+
     private suspend fun checkUsernameTaken(username: String): Boolean {
         val encoded = encodeParam(username)
         val rows = restGet<List<PerfilDto>>(
@@ -236,7 +245,8 @@ class SupabaseService(
         name: String,
         username: String,
         city: String,
-        accessToken: String
+        accessToken: String,
+        fotoUrl: String = ""
     ) {
         val existing = restGet<List<PerfilDto>>(
             path = "/rest/v1/perfis?select=*&id=eq.${encodeParam(userId)}&limit=1",
@@ -257,7 +267,8 @@ class SupabaseService(
                             nome = name.ifBlank { cleanUser },
                             cidade = city.ifBlank { "Portel/PA" },
                             bio = "Nova conta na LEZON 📍 ${city.ifBlank { "Portel/PA" }}",
-                            corAvatar = "purple"
+                            corAvatar = "purple",
+                            fotoUrl = fotoUrl
                         )
                     ),
                     accessToken = accessToken
@@ -274,7 +285,8 @@ class SupabaseService(
                             nome = name.ifBlank { cleanUser },
                             cidade = city.ifBlank { "Portel/PA" },
                             bio = "Nova conta na LEZON 📍 ${city.ifBlank { "Portel/PA" }}",
-                            corAvatar = "purple"
+                            corAvatar = "purple",
+                            fotoUrl = fotoUrl
                         )
                     ),
                     accessToken = accessToken
@@ -292,13 +304,13 @@ class SupabaseService(
             .toSet()
 
     suspend fun fetchVideos(accessToken: String): List<VideoDto> =
-        restGet("/rest/v1/videos?select=*&order=criado_em.desc", accessToken)
+        restGet("/rest/v1/videos?select=*&order=criado_em.desc&limit=80", accessToken)
 
     suspend fun fetchCurtidas(accessToken: String): List<CurtidaDto> =
         restGet("/rest/v1/curtidas?select=*", accessToken)
 
     suspend fun fetchComentarios(accessToken: String): List<ComentarioDto> =
-        restGet("/rest/v1/comentarios?select=*&order=criado_em.asc", accessToken)
+        restGet("/rest/v1/comentarios?select=*&order=criado_em.desc&limit=600", accessToken)
 
     suspend fun fetchSeguidores(accessToken: String): List<SeguidorDto> =
         restGet("/rest/v1/seguidores?select=*", accessToken)

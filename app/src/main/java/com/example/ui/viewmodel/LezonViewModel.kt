@@ -39,9 +39,14 @@ class LezonViewModel(application: Application) : AndroidViewModel(application) {
         )
     )
     private var toastJob: Job? = null
+    private var publishJob: Job? = null
+    private var pendingPublishDraft: CreateVideoDraft? = null
+    private var pendingPublishAuthorId: String = ""
+    private var initialRefreshUserId: String = ""
 
     init {
         viewModelScope.launch {
+            repository.loadCachedFeed()
             repository.refreshStorageStats()
             val defaultVis = repository.offlineState.value.defaultVideoVisibility
             localUi.update {
@@ -68,8 +73,9 @@ class LezonViewModel(application: Application) : AndroidViewModel(application) {
                 if (
                     userId.isNotBlank() &&
                     repository.isSupabaseConfigured &&
-                    repository.snapshot.value.users.none { it.id == userId }
+                    initialRefreshUserId != userId
                 ) {
+                    initialRefreshUserId = userId
                     launch {
                         localUi.update { it.copy(isInitialSyncing = true, loadErrorMessage = null) }
                         repository.refreshAll()
@@ -131,6 +137,7 @@ class LezonViewModel(application: Application) : AndroidViewModel(application) {
             createDraft = controls.createDraft,
             offlineStorage = offline,
             apkShareDownload = controls.apkShareDownload,
+            publishUpload = controls.publishUpload,
             availableUpdate = controls.availableUpdate,
             isUpdateDismissedInSession = controls.isUpdateDismissedInSession,
             toastMessage = controls.toastMessage
@@ -210,10 +217,10 @@ class LezonViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun register(name: String, username: String, city: String, email: String, password: String) {
+    fun register(name: String, username: String, birthDateIso: String, photoUri: String, email: String, password: String) {
         viewModelScope.launch {
             localUi.update { it.copy(isAuthLoading = true) }
-            when (val result = repository.register(name, username, city, email, password)) {
+            when (val result = repository.register(name, username, "Portel/PA", email, password, birthDateIso, photoUri)) {
                 is AuthResult.Success -> {
                     localUi.update {
                         it.copy(
@@ -234,6 +241,14 @@ class LezonViewModel(application: Application) : AndroidViewModel(application) {
                     showToast(result.message)
                 }
             }
+        }
+    }
+
+    fun checkUsername(username: String, callback: (Boolean?) -> Unit) {
+        viewModelScope.launch {
+            repository.checkUsernameAvailable(username)
+                .onSuccess { callback(it) }
+                .onFailure { callback(null) }
         }
     }
 
@@ -587,10 +602,41 @@ class LezonViewModel(application: Application) : AndroidViewModel(application) {
             showToast("Escolha um vídeo ou use o vídeo de exemplo.")
             return
         }
-        if (authorId.isBlank() || draft.isPublishing) return
+        if (authorId.isBlank()) return
+        if (publishJob?.isActive == true) {
+            showToast("Seu vídeo já está sendo publicado.")
+            onPublished("")
+            return
+        }
+        pendingPublishDraft = draft
+        pendingPublishAuthorId = authorId
+        startPublishUpload(draft, authorId)
+        onPublished("")
+    }
 
-        viewModelScope.launch {
-            localUi.update { it.copy(createDraft = it.createDraft.copy(isPublishing = true)) }
+    fun retryPublishUpload() {
+        val draft = pendingPublishDraft ?: return
+        val authorId = pendingPublishAuthorId.ifBlank { uiState.value.currentUserId }
+        if (authorId.isBlank() || publishJob?.isActive == true) return
+        startPublishUpload(draft, authorId)
+    }
+
+    fun dismissPublishUpload() {
+        if (publishJob?.isActive == true) return
+        localUi.update { it.copy(publishUpload = null) }
+    }
+
+    private fun startPublishUpload(draft: CreateVideoDraft, authorId: String) {
+        localUi.update {
+            it.copy(
+                publishUpload = PublishUploadState(
+                    progress = 0.02f, stage = "Preparando o envio",
+                    thumbnailUri = draft.posterUri.ifBlank { draft.previewUri }
+                ),
+                createDraft = it.createDraft.copy(isPublishing = true)
+            )
+        }
+        publishJob = viewModelScope.launch {
             repository.publishVideo(
                 authorId = authorId,
                 localFilePath = draft.localFilePath,
@@ -606,21 +652,51 @@ class LezonViewModel(application: Application) : AndroidViewModel(application) {
                 filterContrast = draft.filterContrast,
                 audio = draft.audio,
                 visibility = draft.visibility,
-                sizeMB = draft.sizeMB
+                sizeMB = draft.sizeMB,
+                onProgress = { progress, stage ->
+                    localUi.update { controls ->
+                        controls.copy(publishUpload = controls.publishUpload?.copy(
+                            progress = progress.coerceIn(0f, 1f), stage = stage,
+                            errorMessage = null, isSuccess = false
+                        ))
+                    }
+                }
             ).onSuccess { created ->
                 val defaultVis = repository.offlineState.value.defaultVideoVisibility
+                pendingPublishDraft = null
                 localUi.update {
                     it.copy(
                         createDraft = CreateVideoDraft(visibility = defaultVis),
                         feedTab = FeedTab.FOR_YOU,
-                        jumpToVideoId = created.id
+                        jumpToVideoId = created.id,
+                        publishUpload = PublishUploadState(
+                            progress = 1f, stage = "Vídeo publicado",
+                            thumbnailUri = draft.posterUri.ifBlank { draft.previewUri },
+                            isSuccess = true
+                        )
                     )
                 }
                 showToast("Vídeo publicado na LEZON!")
-                onPublished(created.id)
+                launch { repository.refreshAll() }
+                delay(3500)
+                localUi.update { controls ->
+                    if (controls.publishUpload?.isSuccess == true) controls.copy(publishUpload = null) else controls
+                }
             }.onFailure { err ->
-                localUi.update { it.copy(createDraft = it.createDraft.copy(isPublishing = false)) }
-                showToast(LezonErrorMapper.toFriendlyMessage(err, "Não foi possível publicar o vídeo agora."))
+                val message = LezonErrorMapper.toFriendlyMessage(
+                    err, "Não foi possível publicar o vídeo agora."
+                )
+                localUi.update {
+                    it.copy(
+                        createDraft = it.createDraft.copy(isPublishing = false),
+                        publishUpload = PublishUploadState(
+                            progress = it.publishUpload?.progress,
+                            stage = "Não deu para publicar",
+                            thumbnailUri = draft.posterUri.ifBlank { draft.previewUri },
+                            errorMessage = message
+                        )
+                    )
+                }
             }
         }
     }
@@ -880,6 +956,7 @@ private data class LocalUiControls(
     val jumpToVideoId: String? = null,
     val createDraft: CreateVideoDraft = CreateVideoDraft(),
     val apkShareDownload: ApkShareDownloadState = ApkShareDownloadState(),
+    val publishUpload: PublishUploadState? = null,
     val availableUpdate: AppVersionInfo? = null,
     val isUpdateDismissedInSession: Boolean = false,
     val toastMessage: String? = null

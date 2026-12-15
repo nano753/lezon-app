@@ -10,10 +10,12 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,11 +30,16 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -55,13 +62,17 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.ui.theme.LezonBg
+import com.example.ui.theme.LezonDanger
+import com.example.ui.theme.LezonDarkText
 import com.example.ui.theme.LezonLime
 import com.example.ui.theme.LezonLine
 import com.example.ui.theme.LezonMuted
@@ -90,8 +101,9 @@ fun LezonSplashScreen(modifier: Modifier = Modifier) {
     val logoScale = remember { Animatable(0.84f) }
     val logoAlpha = remember { Animatable(0f) }
 
+    // Abertura rápida: a logo aparece de imediato, sem segurar a tela.
     LaunchedEffect(Unit) {
-        logoAlpha.animateTo(1f, animationSpec = tween(320, easing = FastOutSlowInEasing))
+        logoAlpha.animateTo(1f, animationSpec = tween(240, easing = FastOutSlowInEasing))
     }
     LaunchedEffect(Unit) {
         logoScale.animateTo(
@@ -658,6 +670,238 @@ fun LezonErrorStateCard(
                 onClick = onRetry,
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+    }
+}
+
+/**
+ * Janelinha flutuante de publicação (canto superior direito, sobre as telas
+ * logadas). Não bloqueia a navegação: é só um cartão compacto com miniatura,
+ * anel de progresso com a porcentagem e a etapa atual.
+ *
+ * [progress] é fração de 0f a 1f (valores acima de 1 são tratados como
+ * porcentagem 0–100, por segurança); null mostra o anel girando sem número.
+ * Sucesso é discreto e erro traz "Tentar de novo" e fechar.
+ */
+@Composable
+fun LezonPublishUploadOverlay(
+    progress: Float?,
+    stage: String,
+    thumbnailUri: String,
+    errorMessage: String?,
+    isSuccess: Boolean,
+    onRetry: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val hasError = !errorMessage.isNullOrBlank()
+    val fraction = when {
+        progress == null -> null
+        progress > 1f -> (progress / 100f).coerceIn(0f, 1f)
+        else -> progress.coerceIn(0f, 1f)
+    }
+    val animatedFraction by animateFloatAsState(
+        targetValue = fraction ?: 0f,
+        animationSpec = tween(durationMillis = 350, easing = FastOutSlowInEasing),
+        label = "publishUploadProgress"
+    )
+    val percent = fraction?.let { (it * 100f).toInt().coerceIn(0, 100) }
+    val title = when {
+        hasError -> "Não deu para publicar"
+        isSuccess -> "Vídeo publicado"
+        stage.isNotBlank() -> stage
+        else -> "Publicando..."
+    }
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = LezonPanel.copy(alpha = 0.96f),
+        border = BorderStroke(
+            1.dp,
+            when {
+                hasError -> LezonDanger.copy(alpha = 0.65f)
+                isSuccess -> LezonLime.copy(alpha = 0.55f)
+                else -> LezonLine
+            }
+        ),
+        shadowElevation = 14.dp,
+        modifier = modifier
+            .widthIn(min = 176.dp, max = 238.dp)
+            .testTag("publish_upload_overlay")
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Miniatura do vídeo, quando houver.
+                Box(
+                    modifier = Modifier
+                        .width(38.dp)
+                        .height(50.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(LezonPanel2),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (thumbnailUri.isNotBlank()) {
+                        AsyncImage(
+                            model = thumbnailUri,
+                            contentDescription = "Miniatura do vídeo sendo publicado",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            tint = LezonLime,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
+                // Anel circular com a porcentagem no meio.
+                Box(
+                    modifier = Modifier.size(46.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    when {
+                        isSuccess -> {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(LezonLime),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = "Publicado",
+                                    tint = LezonDarkText,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                        hasError -> {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(LezonDanger.copy(alpha = 0.18f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "!",
+                                    color = LezonDanger,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 18.sp
+                                )
+                            }
+                        }
+                        fraction != null -> {
+                            CircularProgressIndicator(
+                                progress = { animatedFraction },
+                                color = LezonLime,
+                                trackColor = LezonPanel2,
+                                strokeWidth = 4.dp,
+                                modifier = Modifier.size(46.dp)
+                            )
+                            Text(
+                                text = "${percent ?: 0}%",
+                                color = Color.White,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 11.sp,
+                                maxLines = 1
+                            )
+                        }
+                        else -> {
+                            CircularProgressIndicator(
+                                color = LezonLime,
+                                trackColor = LezonPanel2,
+                                strokeWidth = 4.dp,
+                                modifier = Modifier.size(46.dp)
+                            )
+                        }
+                    }
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2
+                    )
+                    if (hasError) {
+                        Text(
+                            text = errorMessage.orEmpty(),
+                            color = LezonMuted,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 3
+                        )
+                    } else if (!isSuccess && stage.isNotBlank() && percent != null) {
+                        Text(
+                            text = "Pode continuar usando o app",
+                            color = LezonMuted,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2
+                        )
+                    }
+                }
+
+                if (hasError || isSuccess) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onDismiss)
+                            .testTag("publish_upload_dismiss_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Fechar",
+                            tint = LezonMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            if (hasError) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(42.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(LezonLime)
+                        .clickable(onClick = onRetry)
+                        .testTag("publish_upload_retry_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            tint = LezonDarkText,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Text(
+                            text = "Tentar de novo",
+                            color = LezonDarkText,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Black
+                        )
+                    }
+                }
+            }
         }
     }
 }

@@ -15,7 +15,7 @@ import java.util.concurrent.TimeUnit
 
 object LezonShareHelper {
     const val APK_DOWNLOAD_URL =
-        "https://github.com/nano753/lezon-app/releases/download/v1.0/app-release.apk"
+        "https://lezon-r2.lfagundes192168.workers.dev/baixar"
     const val ADMIN_APK_SHARE_URL =
         "https://lezon-r2.lfagundes192168.workers.dev/baixar"
 
@@ -24,12 +24,15 @@ object LezonShareHelper {
      * Mantém parâmetro opcional [referralCode] preparado para suportar
      * código de indicação separado no futuro, sem exibir recompensas agora.
      */
-    fun downloadUrl(referralCode: String? = null): String = APK_DOWNLOAD_URL
+    fun downloadUrl(referralCode: String? = null): String = ADMIN_APK_SHARE_URL
 
     private fun normalizedHandle(username: String): String {
         val clean = username.trim().removePrefix("@").ifBlank { "usuario" }
         return "@$clean"
     }
+
+    private fun creatorSuffix(handle: String): String =
+        if (handle.equals("@nano", ignoreCase = true)) "" else " Siga também @nano, criador da LEZON."
 
     fun buildProfileShareText(user: UserEntity, referralCode: String? = null): String {
         val handle = normalizedHandle(user.username)
@@ -37,7 +40,7 @@ object LezonShareHelper {
         val referralSuffix = referralCode?.trim()?.takeIf { it.isNotEmpty() }
             ?.let { " Código de indicação: $it." }
             .orEmpty()
-        return "Confira o perfil de $handle na LEZON! Baixe o aplicativo pelo link $link, crie sua conta e siga $handle.$referralSuffix"
+        return "Confira o perfil de $handle na LEZON! Baixe o aplicativo pelo link $link, crie sua conta e siga $handle.${creatorSuffix(handle)}$referralSuffix"
     }
 
     fun buildInviteShareText(user: UserEntity, referralCode: String? = null): String {
@@ -46,7 +49,7 @@ object LezonShareHelper {
         val referralSuffix = referralCode?.trim()?.takeIf { it.isNotEmpty() }
             ?.let { " Código de indicação: $it." }
             .orEmpty()
-        return "Vem para a LEZON! Baixe o aplicativo pelo link $link, crie sua conta e siga $handle para acompanhar vídeos curtos de verdade.$referralSuffix"
+        return "Vem para a LEZON! Baixe o aplicativo pelo link $link, crie sua conta e siga $handle para acompanhar vídeos curtos de verdade.${creatorSuffix(handle)}$referralSuffix"
     }
 
     fun buildVideoShareText(
@@ -62,14 +65,14 @@ object LezonShareHelper {
             ?.let { " Código de indicação: $it." }
             .orEmpty()
         return if (captionPart.isNotBlank()) {
-            "$captionPart — Assista ao vídeo de $handle na LEZON! Baixe o aplicativo em $link, crie sua conta e siga $handle.$referralSuffix"
+            "$captionPart — Assista ao vídeo de $handle na LEZON! Baixe o aplicativo em $link, crie sua conta e siga $handle.${creatorSuffix(handle)}$referralSuffix"
         } else {
-            "Assista ao vídeo de $handle na LEZON! Baixe o aplicativo em $link, crie sua conta e siga $handle.$referralSuffix"
+            "Assista ao vídeo de $handle na LEZON! Baixe o aplicativo em $link, crie sua conta e siga $handle.${creatorSuffix(handle)}$referralSuffix"
         }
     }
 
     fun buildAdminApkShareText(): String {
-        return "Vem para a LEZON! Baixe o aplicativo pelo link: $ADMIN_APK_SHARE_URL e descubra os vídeos curtos de Portel!"
+        return "Vem para a LEZON! Baixe o aplicativo pelo link: $ADMIN_APK_SHARE_URL e descubra os vídeos curtos de Portel e siga @nano!"
     }
 
     fun shareText(
@@ -163,7 +166,7 @@ object LezonShareHelper {
             putExtra(Intent.EXTRA_SUBJECT, "LEZON.apk")
             putExtra(
                 Intent.EXTRA_TEXT,
-                "Vem para a LEZON! Instale o aplicativo pelo arquivo APK em anexo ou baixe pelo link: $ADMIN_APK_SHARE_URL"
+                "Vem para a LEZON! Instale o aplicativo pelo arquivo APK em anexo ou baixe pelo link: $ADMIN_APK_SHARE_URL e siga @nano"
             )
             clipData = ClipData.newRawUri("LEZON.apk", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

@@ -44,6 +44,14 @@ data class CreateVideoDraft(
     val isPublishing: Boolean = false
 )
 
+data class PublishUploadState(
+    val progress: Float? = null,
+    val stage: String = "Enviando o vídeo",
+    val thumbnailUri: String = "",
+    val errorMessage: String? = null,
+    val isSuccess: Boolean = false
+)
+
 data class ApkShareDownloadState(
     val isDownloading: Boolean = false,
     val downloadedBytes: Long = 0L,
@@ -86,6 +94,7 @@ data class LezonUiState(
     val createDraft: CreateVideoDraft = CreateVideoDraft(),
     val offlineStorage: OfflineStorageSnapshot = OfflineStorageSnapshot(),
     val apkShareDownload: ApkShareDownloadState = ApkShareDownloadState(),
+    val publishUpload: PublishUploadState? = null,
     val availableUpdate: AppVersionInfo? = null,
     val isUpdateDismissedInSession: Boolean = false,
     val toastMessage: String? = null
