@@ -38,6 +38,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DirectionsRun
+import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.MailOutline
@@ -45,6 +47,7 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.SmartDisplay
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Mail
@@ -100,6 +103,7 @@ import com.example.ui.components.LezonLogoMark
 import com.example.ui.components.LezonPublishUploadOverlay
 import com.example.ui.components.LezonSplashScreen
 import com.example.ui.components.LezonToastOverlay
+import com.example.ui.screens.ActivityScreen
 import com.example.ui.screens.AdminScreen
 import com.example.ui.screens.AuthModalScreen
 import com.example.ui.screens.CreateVideoScreen
@@ -109,6 +113,7 @@ import com.example.ui.screens.HomeFeedScreen
 import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.MessagesScreen
 import com.example.ui.screens.ProfileScreen
+import com.example.ui.screens.RankingScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.UserProfileScreen
 import com.example.ui.theme.LezonBg
@@ -153,6 +158,12 @@ object AdminRoute
 
 @Serializable
 object SettingsRoute
+
+@Serializable
+object ActivityRoute
+
+@Serializable
+object RankingRoute
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -271,6 +282,7 @@ fun LezonApp(
             val isCreateRoute = currentDestination?.hasRoute<CreateRoute>() == true
             val isMessagesRoute = currentDestination?.hasRoute<MessagesRoute>() == true
             val isProfileRoute = currentDestination?.hasRoute<ProfileRoute>() == true
+            val isActivityRoute = currentDestination?.hasRoute<ActivityRoute>() == true
 
             Row(modifier = Modifier.fillMaxSize()) {
                 if (useRail && !isCreateRoute) {
@@ -279,12 +291,14 @@ fun LezonApp(
                         isDiscover = isDiscoverRoute,
                         isCreate = isCreateRoute,
                         isReels = isFeedRoute,
+                        isActivity = isActivityRoute,
                         isProfile = isProfileRoute,
                         unreadCount = uiState.visibleUnreadMessagesCount,
                         onHome = { navigateTopLevel(HomeRoute) },
                         onDiscover = { navigateTopLevel(DiscoverRoute) },
                         onCreate = { navigateTopLevel(CreateRoute) },
                         onReels = { navigateTopLevel(FeedRoute) },
+                        onActivity = { navigateTopLevel(ActivityRoute) },
                         onProfile = { navigateTopLevel(ProfileRoute) }
                     )
                 }
@@ -297,12 +311,14 @@ fun LezonApp(
                                 isHome = isHomeRoute,
                                 isDiscover = isDiscoverRoute,
                                 isReels = isFeedRoute,
+                                isActivity = isActivityRoute,
                                 isProfile = isProfileRoute,
                                 unreadCount = uiState.visibleUnreadMessagesCount,
                                 onHome = { navigateTopLevel(HomeRoute) },
                                 onDiscover = { navigateTopLevel(DiscoverRoute) },
                                 onCreate = { navigateTopLevel(CreateRoute) },
                                 onReels = { navigateTopLevel(FeedRoute) },
+                                onActivity = { navigateTopLevel(ActivityRoute) },
                                 onProfile = { navigateTopLevel(ProfileRoute) }
                             )
                         }
@@ -410,6 +426,15 @@ fun LezonApp(
                                         .padding(top = 8.dp, end = 12.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
+                                    Box(
+                                        modifier = Modifier.size(44.dp).clip(RoundedCornerShape(14.dp))
+                                            .background(Color.Black.copy(alpha = 0.45f))
+                                            .clickable { navController.navigate(RankingRoute) { launchSingleTop = true } }
+                                            .testTag("home_ranking_button"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Outlined.EmojiEvents, "Ranking", tint = LezonLime)
+                                    }
                                     Box(
                                         modifier = Modifier.size(44.dp).clip(RoundedCornerShape(14.dp))
                                             .background(Color.Black.copy(alpha = 0.45f))
@@ -543,6 +568,26 @@ fun LezonApp(
                                 onJumpToVideo = { videoId ->
                                     viewModel.jumpToVideo(videoId)
                                     navigateTopLevel(FeedRoute)
+                                }
+                            )
+                        }
+                        composable<ActivityRoute> {
+                            ActivityScreen(
+                                onOpenRanking = {
+                                    navController.navigate(RankingRoute) { launchSingleTop = true }
+                                }
+                            )
+                        }
+                        composable<RankingRoute> {
+                            RankingScreen(
+                                uiState = uiState,
+                                onOpenActivity = { navigateTopLevel(ActivityRoute) },
+                                onOpenProfile = { userId ->
+                                    if (userId == uiState.currentUserId) navigateTopLevel(ProfileRoute)
+                                    else {
+                                        viewedUserId = userId
+                                        navController.navigate(UserProfileRoute) { launchSingleTop = true }
+                                    }
                                 }
                             )
                         }
@@ -711,18 +756,20 @@ private fun LezonBottomBar(
     isHome: Boolean,
     isDiscover: Boolean,
     isReels: Boolean,
+    isActivity: Boolean,
     isProfile: Boolean,
     unreadCount: Int,
     onHome: () -> Unit,
     onDiscover: () -> Unit,
     onCreate: () -> Unit,
     onReels: () -> Unit,
+    onActivity: () -> Unit,
     onProfile: () -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0xF508080D))
+            .background(Color(0xF50D110E))
     ) {
         HorizontalDivider(color = LezonLine)
         Row(
@@ -801,6 +848,14 @@ private fun LezonBottomBar(
                 modifier = Modifier.weight(1f)
             )
             BottomNavItem(
+                label = "Atividade",
+                icon = if (isActivity) Icons.Rounded.DirectionsRun else Icons.Outlined.DirectionsRun,
+                selected = isActivity,
+                onClick = onActivity,
+                testTag = "nav_activity",
+                modifier = Modifier.weight(1f)
+            )
+            BottomNavItem(
                 label = "Perfil",
                 icon = if (isProfile) Icons.Rounded.Person else Icons.Outlined.PersonOutline,
                 selected = isProfile,
@@ -858,7 +913,7 @@ private fun BottomNavItem(
         Text(
             text = label,
             color = if (selected) Color.White else LezonMuted,
-            fontSize = 11.sp,
+            fontSize = 10.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1
         )
@@ -871,12 +926,14 @@ private fun LezonNavigationRail(
     isDiscover: Boolean,
     isCreate: Boolean,
     isReels: Boolean,
+    isActivity: Boolean,
     isProfile: Boolean,
     unreadCount: Int,
     onHome: () -> Unit,
     onDiscover: () -> Unit,
     onCreate: () -> Unit,
     onReels: () -> Unit,
+    onActivity: () -> Unit,
     onProfile: () -> Unit
 ) {
     NavigationRail(
@@ -921,6 +978,13 @@ private fun LezonNavigationRail(
             onClick = onReels,
             icon = { Icon(if (isReels) Icons.Rounded.SmartDisplay else Icons.Outlined.SmartDisplay, "Reels") },
             label = { Text("Reels") },
+            colors = railColors
+        )
+        NavigationRailItem(
+            selected = isActivity,
+            onClick = onActivity,
+            icon = { Icon(if (isActivity) Icons.Rounded.DirectionsRun else Icons.Outlined.DirectionsRun, "Atividade") },
+            label = { Text("Atividade") },
             colors = railColors
         )
         NavigationRailItem(
