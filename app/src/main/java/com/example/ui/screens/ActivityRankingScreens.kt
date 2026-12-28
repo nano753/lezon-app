@@ -321,6 +321,11 @@ fun ActivityScreen(
     }
 }
 
+private enum class RankingMetric(val key: String, val label: String, val unit: String, val icon: ImageVector) {
+    LIKES("curtidas", "Curtidas", "curtidas", Icons.Rounded.Favorite),
+    VIDEOS("videos", "Vídeos", "vídeos", Icons.Rounded.SmartDisplay),
+    FOLLOWERS("seguidores", "Seguidores", "seguidores", Icons.Rounded.People)
+}
 
 @Composable
 fun RankingScreen(
@@ -328,7 +333,219 @@ fun RankingScreen(
     onOpenActivity: () -> Unit,
     onOpenProfile: (String) -> Unit
 ) {
-    Box(modifier = Modifier.fillMaxSize().background(LezonBg)) {
-        Text(text = "Ranking", color = Color.White)
+    var filterKey by rememberSaveable { mutableStateOf("geral") }
+    var metricKey by rememberSaveable { mutableStateOf(RankingMetric.LIKES.key) }
+    val metric = RankingMetric.entries.firstOrNull { it.key == metricKey } ?: RankingMetric.LIKES
+    val selectedModality = sportModalities.firstOrNull { it.key == filterKey }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(LezonBg)
+            .statusBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 18.dp, vertical = 14.dp)
+    ) {
+        LezonPageHeader(eyebrow = "LEZON ESPORTE", title = "Ranking")
+
+        ModalityChips(
+            selectedKey = filterKey,
+            onSelect = { filterKey = it },
+            includeAllLabel = "Geral"
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        if (selectedModality != null) {
+            // Estado vazio honesto: ainda não há atividades validadas no
+            // banco, então nenhum km/tempo de ninguém é exibido.
+            LezonCard(containerColor = LezonPanel) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(LezonPanel2)
+                        .border(1.dp, LezonLine, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = selectedModality.icon,
+                        contentDescription = null,
+                        tint = LezonLime,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+                Text(
+                    text = "Ranking de ${selectedModality.label.lowercase()} em breve",
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Black
+                )
+                Text(
+                    text = "Ainda não há atividades validadas de ${selectedModality.label.lowercase()} na LEZON. O cronômetro da tela Atividade é local e não salva no banco nesta versão, então ninguém aparece aqui ainda — sem número inventado.",
+                    color = LezonMuted,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Button(
+                    onClick = onOpenActivity,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = LezonLime,
+                        contentColor = LezonDarkText
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("ranking_open_activity")
+                ) {
+                    Text("Abrir Atividade", fontWeight = FontWeight.Black)
+                }
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = "Enquanto isso, veja o ranking real da rede em Geral.",
+                color = LezonMuted,
+                style = MaterialTheme.typography.bodyMedium
+            )
+        } else {
+            Text(
+                text = "Ranking real da LEZON, com os dados do banco da rede (não é ranking de esporte).",
+                color = LezonMuted,
+                style = MaterialTheme.typography.bodyMedium
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                RankingMetric.entries.forEach { item ->
+                    FilterChip(
+                        selected = metric == item,
+                        onClick = { metricKey = item.key },
+                        label = { Text(item.label, fontWeight = FontWeight.Bold) },
+                        leadingIcon = {
+                            Icon(item.icon, contentDescription = null, modifier = Modifier.size(18.dp))
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = LezonLime,
+                            selectedLabelColor = LezonDarkText,
+                            selectedLeadingIconColor = LezonDarkText,
+                            labelColor = LezonMuted,
+                            iconColor = LezonMuted
+                        ),
+                        modifier = Modifier.testTag("ranking_metric_${item.key}")
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            val ranked = uiState.users
+                .filter { !it.blocked }
+                .map { user ->
+                    val value = when (metric) {
+                        RankingMetric.LIKES -> uiState.userLikes(user.id)
+                        RankingMetric.VIDEOS -> uiState.videos.count {
+                            it.authorId == user.id && !it.removed && it.visibility == "public"
+                        }
+                        RankingMetric.FOLLOWERS -> uiState.followerCount(user.id)
+                    }
+                    user to value
+                }
+                .filter { it.second > 0 }
+                .sortedByDescending { it.second }
+                .take(20)
+
+            if (ranked.isEmpty()) {
+                LezonCard(containerColor = LezonPanel) {
+                    Text(
+                        text = "Ninguém com ${metric.unit} ainda",
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Black
+                    )
+                    Text(
+                        text = "Quando as pessoas publicarem e receberem ${metric.unit}, o ranking aparece aqui com os números reais do banco.",
+                        color = LezonMuted,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            } else {
+                ranked.forEachIndexed { index, (user, value) ->
+                    val position = index + 1
+                    val isCurrentUser = user.id == uiState.currentUserId
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (isCurrentUser) LezonPanel2 else LezonPanel,
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            if (isCurrentUser) LezonLime.copy(alpha = 0.6f) else LezonLine
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp)
+                            .clickable { onOpenProfile(user.id) }
+                            .testTag("ranking_row_${user.id}")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "$positionº",
+                                color = when (position) {
+                                    1 -> LezonLime
+                                    2, 3 -> Color.White
+                                    else -> LezonMuted
+                                },
+                                fontWeight = FontWeight.Black,
+                                fontSize = 17.sp,
+                                modifier = Modifier.width(38.dp)
+                            )
+                            UserAvatar(user = user, size = 46.dp, fontSize = 15.sp)
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = user.name,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (user.verified) {
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        VerifiedBadge(size = 16.dp)
+                                    }
+                                }
+                                Text(
+                                    text = "@${user.username}" + if (isCurrentUser) " · você" else "",
+                                    color = LezonMuted,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = formatNumberPtBr(value),
+                                    color = LezonLime,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 17.sp
+                                )
+                                Text(
+                                    text = metric.unit,
+                                    color = LezonMuted,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
