@@ -1,0 +1,7 @@
+task=:app:compileReleaseKotlin
+org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':app:compileReleaseKotlin'.
+---
+org.gradle.workers.internal.DefaultWorkerExecutor$WorkExecutionException: A failure occurred while executing org.jetbrains.kotlin.compilerRunner.btapi.BuildToolsApiCompilationWork
+---
+org.jetbrains.kotlin.gradle.tasks.CompilationErrorException: Unresolved reference 'positionº'.
+---
