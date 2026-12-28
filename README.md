@@ -36,3 +36,19 @@ A v7 organiza a LEZON como rede social completa no formato que o Nano pediu, sem
 
 - **Entra de verdade nesta v7:** login/cadastro em etapas, feed de publicações com stories reais no topo, reels/vídeos curtos em tela cheia, explorar/buscar, perfil completo (publicações, seguidores, seguindo, destaques das próprias hashtags), notificações reais (comentários nos seus vídeos, novos seguidores, mensagens não lidas e denúncias para o dono), mensagens direct, curtidas/comentários/compartilhamentos/salvar, efeitos/filtros do editor, verificação, configurações (inclui conta privada pela visibilidade dos vídeos e bloqueio/denúncia) e painel administrativo do dono.
 - **Próxima etapa, sem botão falso:** transmissão ao vivo, chamadas de voz/vídeo, loja/perfil comercial completo, anúncios pagos, painel profissional com métricas avançadas e monetização. Isso exige servidor e regras próprias (live/chamada em tempo real, pagamentos e moderação de anúncios) e só entra quando funcionar de verdade.
+
+## Versão 8.0 — Atividade e Ranking (atualização da mesma LEZON)
+
+Atualização do mesmo aplicativo, não um app novo: mesmo banco Supabase, mesmo Cloudflare R2 (`lezon-videos` / worker `lezon-r2`), mesmas contas, `@nano` administrador/verificado e mesmos dados. Nada foi apagado, pausado ou trocado de conta.
+
+### O que mudou
+
+- **Nova aba Atividade** na barra inferior (e na barra lateral em telas largas), sem remover Início, Explorar, Criar, Reels, Mensagens, Perfil ou o Painel do administrador: modalidades **Caminhada, Corrida e Ciclismo** com cronômetro local (Iniciar/Pausar/Continuar/Zerar). Aviso claro na tela: sem GPS, sem distância e ainda não salva no banco nem entra no ranking nesta versão.
+- **Nova tela Ranking**, acessível pelo troféu no topo do Início e pelo cartão na tela Atividade: filtros **Geral, Caminhada, Corrida e Ciclismo**. Nas modalidades de esporte, estado vazio honesto (“ainda não há atividades validadas”) — nenhum km ou tempo inventado. Em **Geral**, ranking real da rede a partir dos dados do banco, rotulado como tal, com filtros **Curtidas, Vídeos e Seguidores** (top 20, contas bloqueadas fora, tocar abre o perfil).
+- **Tema** ajustado para o verde-limão do código novo (`#C7F36B` sobre fundo escuro esverdeado `#0D110E`, painéis `#151C17`/`#1C261F`), mantendo roxo/rosa/azul da identidade da LEZON.
+- `versionCode 8` / `versionName 8.0`; verificador de atualização interno alinhado para a versão 8; workflow de build publica a release `v8.0`.
+
+### O que continua igual
+
+- Login/cadastro reais no mesmo Supabase, feed, Reels, Explorar, Criar vídeo (upload para o mesmo R2), Mensagens, Notificações, Perfil, Configurações e Painel do administrador, com o mesmo `applicationId` (`com.aistudio.lezon.ptlxyz`).
+- Assinatura: o workflow gera uma chave de debug nova a cada build (como nas versões anteriores), então a v8 pode não instalar por cima da v7 — se o Android recusar, desinstale a v7 e instale a v8; os dados ficam no banco e a conta entra com o mesmo login.
